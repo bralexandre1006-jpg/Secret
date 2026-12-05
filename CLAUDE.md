@@ -9,7 +9,7 @@
 | Workflow APK | `.github/workflows/android.yml` (push sur toute branche + manuel) → artifact `Secret-v<versionName>-<versionCode>` (ZIP contenant l'APK, connexion GitHub requise) |
 | Signature | Keystore PKCS12 permanent, alias `secret`, fourni par les secrets GitHub `SECRET_KEYSTORE_BASE64`, `SECRET_KEYSTORE_PASSWORD`, `SECRET_KEY_ALIAS`, `SECRET_KEY_PASSWORD`. Empreinte SHA-256 du certificat : `B5:C9:75:EB:78:82:0A:9E:7C:5C:64:D6:15:F3:B5:FD:F7:D2:7A:50:B5:33:F1:1B:D7:82:AA:C1:81:4C:AA:EB`. Sans ces secrets, le build échoue volontairement. |
 | Versions | `versionCode` / `versionName` dans `android/app/build.gradle`. +1 sur `versionCode` à chaque APK distribué ; `versionName` en semver (1.0.0). |
-| Données locales | Fichiers : `filesDir/vault/media` + `filesDir/vault/thumbs`. Métadonnées : `localStorage` clé `secret.db.v1` + copie `filesDir/vault/db.json` (restaurée si localStorage vide). Code PIN : `localStorage` clé `secret.pin` (hash SHA-256 salé). |
+| Données locales | Fichiers : `filesDir/vault/media` + `filesDir/vault/thumbs`. Métadonnées : `localStorage` clé `secret.db.v1` + copie `filesDir/vault/db.json` (restaurée si localStorage vide). Code PIN : `localStorage` clé `secret.pin` (hash SHA-256 salé). Délai de grâce : `secret.unlockedAt` (pas de code pendant 10 min après un déverrouillage, même après fermeture ; le bouton Verrouiller l'annule). |
 
 ## Architecture
 - `www/index.html` / `styles.css` / `app.js` : UI style iOS liquid glass (sombre). Police : Inter variable intégrée (`www/fonts/`, licence OFL), graisses renforcées façon iOS (texte courant 650, libellés 700, titres 850, espacement -0,015 em ; SF Pro non redistribuable). `www/capacitor.js` = copie de `@capacitor/core` (régénérée par `npm run sync`).

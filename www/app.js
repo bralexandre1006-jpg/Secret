@@ -1918,7 +1918,18 @@ async function tryBio() {
 }
 
 function pauseAll() { document.querySelectorAll('video').forEach(v => v.pause()); }
-async function lock(initial) {
+// Après un déverrouillage, plus besoin du code pendant 10 minutes (même si l'app est fermée puis rouverte)
+const GRACE_MS = 10 * 60 * 1000, GRACE_KEY = 'secret.unlockedAt';
+const inGrace = () => { try { const t = +localStorage.getItem(GRACE_KEY); return t > 0 && Date.now() - t < GRACE_MS; } catch (e) { return false; } };
+function openWithoutCode() {
+  unlocked = true;
+  lockEl.className = 'lock hidden';
+  $('#app').classList.remove('hidden');
+  resumeTop();
+}
+async function lock(initial, force) {
+  if (force) { try { localStorage.removeItem(GRACE_KEY); } catch (e) {} }
+  else if (getPin() && inGrace()) { if (!unlocked) openWithoutCode(); return; }
   unlocked = false; pauseAll();
   onPinCancel = null;
   lockEl.className = 'lock idle';
@@ -1934,6 +1945,7 @@ async function lock(initial) {
 function unlock() {
   if (unlocked) return;
   unlocked = true;
+  try { localStorage.setItem(GRACE_KEY, String(Date.now())); } catch (e) {}
   const app = $('#app');
   app.classList.remove('hidden', 'reveal'); void app.offsetWidth; app.classList.add('reveal');
   lockEl.classList.remove('idle', 'pin');
@@ -1960,7 +1972,7 @@ document.addEventListener('visibilitychange', () => {
 });
 
 /* ================= Réglages ================= */
-$('#lockNow').addEventListener('click', () => lock(false));
+$('#lockNow').addEventListener('click', () => lock(false, true));
 $('#settingsBtn').addEventListener('click', async () => {
   const opts = [];
   if (bioOK) opts.push({ label: 'Déverrouillage par empreinte', toggle: v => { db.settings.bio = v; save(); }, on: db.settings.bio });
