@@ -566,3 +566,6 @@ video.vfade.ready { opacity: 1; }
 .tabbar { display: grid; grid-template-columns: 1fr 1fr 72px 1fr 1fr; }
 .tabbar button { width: 100%; }
 .fi.scrub .fplay { opacity: 0 !important; }
+
+.fend .fempty { padding: 40px; }
+.fagain { flex: none; margin-top: 18px; padding: 0 22px; color: #fff; }

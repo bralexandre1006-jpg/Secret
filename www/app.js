@@ -1361,6 +1361,7 @@ const TI = {
   play: '<svg viewBox="0 0 24 24"><path d="M7 4.5v15a1 1 0 0 0 1.5.86l12.4-7.5a1 1 0 0 0 0-1.72L8.5 3.64A1 1 0 0 0 7 4.5z"/></svg>',
   vids: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M10 9v6l5-3z"/></svg>',
   pics: '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 16l5-5 4 4 3-3 6 6"/><circle cx="16" cy="9" r="1.5"/></svg>',
+  check: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12.3l2.8 2.8L16.2 9.6"/></svg>',
   full: '<svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>',
   favs: '<svg viewBox="0 0 24 24"><path d="M12 20s-7.5-4.5-7.5-10A4.2 4.2 0 0 1 12 7.4a4.2 4.2 0 0 1 7.5 2.6c0 5.5-7.5 10-7.5 10z"/></svg>'
 };
@@ -1383,6 +1384,8 @@ const fmtCount = n => n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1).replace
 
 function canPlayNow() { return unlocked && !V && !document.hidden && $('#lock').classList.contains('hidden'); }
 
+// Éléments déjà vus pendant cette session : ils ne reviennent pas dans Pour toi / Photos avant le prochain lancement
+const seenMedia = new Set();
 function createFeed(root, opts) {
   const F = { root, list: [], cur: -1, filled: new Set(), visible: false, dirty: true, order: null };
   let io = null;
@@ -1414,6 +1417,7 @@ function createFeed(root, opts) {
     if (i === F.cur) return;
     const prev = curVideo(); if (prev) { prev.pause(); prev.preload = 'metadata'; }
     F.cur = i;
+    if (F.list[i]) seenMedia.add(F.list[i].id);
     const keep = new Set();
     for (let k = i - 1; k <= i + 2; k++) if (k >= 0 && k < F.list.length) { keep.add(k); fill(k); }
     [...F.filled].forEach(k => { if (!keep.has(k)) clear(k); });
@@ -1428,10 +1432,14 @@ function createFeed(root, opts) {
     if (io) io.disconnect();
     [...F.filled].forEach(clear); F.cur = -1;
     F.list = ids.map(id => db.media[id]).filter(Boolean);
-    root.innerHTML = F.list.length ? F.list.map((m, i) => `<div class="fi" data-i="${i}"></div>`).join('') : `<div class="fempty">${opts.empty}</div>`;
+    const endCard = `<div class="fi fend"><div class="fempty">${TI.check}<b>Vous avez tout vu</b>Les éléments déjà vus ne reviendront qu’au prochain lancement de l’app.<button class="p-btn fagain" data-again="1">Tout revoir</button></div></div>`;
+    const hasSource = opts.source && opts.source().length;
+    root.innerHTML = F.list.length
+      ? F.list.map((m, i) => `<div class="fi" data-i="${i}"></div>`).join('') + (opts.source ? endCard : '')
+      : hasSource ? endCard : `<div class="fempty">${opts.empty}</div>`;
     const start = startId ? Math.max(0, F.list.findIndex(m => m.id === startId)) : 0;
     io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) activate(+e.target.dataset.i); }), { root, threshold: 0.6 });
-    root.querySelectorAll('.fi').forEach(el => io.observe(el));
+    root.querySelectorAll('.fi[data-i]').forEach(el => io.observe(el));
     root.scrollTop = start * root.clientHeight;
     if (F.list.length) activate(start);
     F.dirty = false;
@@ -1439,7 +1447,7 @@ function createFeed(root, opts) {
   F.refresh = (reshuffle) => {
     if (!opts.source) return;
     const ids = opts.source();
-    if (reshuffle || !F.order) F.order = shuffle(ids.slice());
+    if (reshuffle || !F.order) F.order = shuffle(ids.filter(id => !seenMedia.has(id)));
     else {
       const set = new Set(ids), known = new Set(F.order);
       const fresh = shuffle(ids.filter(id => !known.has(id)));
@@ -1451,6 +1459,13 @@ function createFeed(root, opts) {
     F.build(F.order, keepId);
     if (reshuffle) root.scrollTop = 0;
   };
+
+  root.addEventListener('click', e => {
+    if (!e.target.closest('[data-again]') || !opts.source) return;
+    e.stopPropagation();
+    opts.source().forEach(id => seenMedia.delete(id));
+    F.refresh(true);
+  }, true);
 
   // Pincer pour zoomer (comme TikTok) : l'interface s'efface pendant le geste, tout revient au relâchement
   let pz = null, pinchEnd = 0;
