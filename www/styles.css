@@ -499,3 +499,26 @@ video.vfade.ready { opacity: 1; }
 
 .feedscreen { background: #000; }
 .fs-back { position: absolute; z-index: 5; top: calc(var(--sat) + 8px); left: calc(var(--sal) + 12px); background: rgba(0,0,0,.3); }
+
+/* Recherche : réglages et verrou à côté du champ */
+.s-head { display: flex; align-items: center; gap: 8px; }
+.s-head .s-box { flex: 1; min-width: 0; }
+.s-icon { width: 44px; height: 44px; border-radius: 12px; background: #1c1c1e; flex: none; }
+.s-icon:active { background: #2c2c2e; }
+
+/* Zoom au pincement : interface allégée pendant le geste */
+.fm { transform-origin: 50% 50%; will-change: transform; }
+.fside, .finfo, .ftop, .fshade, .fprog, .feedtab::after, .fs-back { transition: opacity .2s; }
+.zooming .fside, .zooming .finfo, .zooming .ftop, .zooming .fshade, .zooming .fprog, .zooming .fs-back, .feedtab.zooming::after { opacity: 0; pointer-events: none; }
+.zooming .fi { overflow: visible; z-index: 2; }
+
+/* Bouton plein écran */
+.fbtn-sm svg { width: 30px; height: 30px; fill: none !important; stroke: #fff; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Mode plein écran */
+.app.immersive .tabbar { display: none; }
+.app.immersive .screen.tab { bottom: 0; }
+.app.immersive .fside, .app.immersive .finfo, .app.immersive .ftop, .app.immersive .fshade, .app.immersive .fs-back, .app.immersive .feedtab::after { opacity: 0; pointer-events: none; }
+.imm-exit { position: absolute; z-index: 30; top: calc(var(--sat) + 10px); right: calc(var(--sar) + 12px); width: 40px; height: 40px; border-radius: 20px; background: rgba(0,0,0,.35); display: none; place-items: center; }
+.imm-exit svg { width: 20px; height: 20px; fill: none; stroke: #fff; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.app.immersive .imm-exit { display: grid; }

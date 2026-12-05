@@ -234,6 +234,7 @@ const fmtDur = s => { s = Math.max(0, Math.round(s || 0)); return `${Math.floor(
 /* ================= Accueil ================= */
 let homeKey = '';
 function renderHome() {
+  if (!document.querySelector('[data-tab="lib"]')) return;
   phN = 0;
   const box = $('#cats');
   const key = (db.settings.stack === false ? 'n' : 's') + db.cats.map(c => [c.name, c.cover, catAlbums(c).map(a => a.id + ':' + a.items.length + ':' + (albumCover(a) || {}).id).join(','), (catCover(c) || {}).id].join('|')).join('/');
@@ -1360,10 +1361,11 @@ const TI = {
   play: '<svg viewBox="0 0 24 24"><path d="M7 4.5v15a1 1 0 0 0 1.5.86l12.4-7.5a1 1 0 0 0 0-1.72L8.5 3.64A1 1 0 0 0 7 4.5z"/></svg>',
   vids: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M10 9v6l5-3z"/></svg>',
   pics: '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 16l5-5 4 4 3-3 6 6"/><circle cx="16" cy="9" r="1.5"/></svg>',
+  full: '<svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>',
   favs: '<svg viewBox="0 0 24 24"><path d="M12 20s-7.5-4.5-7.5-10A4.2 4.2 0 0 1 12 7.4a4.2 4.2 0 0 1 7.5 2.6c0 5.5-7.5 10-7.5 10z"/></svg>'
 };
 let activeTab = 'foryou';
-const TABS = { foryou: 'tabFeed', photos: 'tabPhotos', search: 'tabSearch', lib: 'home' };
+const TABS = { foryou: 'tabFeed', photos: 'tabPhotos', search: 'tabSearch' };
 const tabEl = t => document.getElementById(TABS[t]);
 const ownerOf = new Map();
 function buildOwners() {
@@ -1398,6 +1400,7 @@ function createFeed(root, opts) {
         <button class="fbtn${m.fav ? ' on' : ''}" data-act="like" aria-label="J'aime">${TI.heart}</button>
         <button class="fbtn" data-act="save" aria-label="Enregistrer">${TI.dl}</button>
         <button class="fbtn" data-act="more" aria-label="Plus">${TI.more}</button>
+        <button class="fbtn fbtn-sm" data-act="full" aria-label="Plein écran">${TI.full}</button>
       </div>
       <div class="finfo"><b data-act="profile">@${esc(a ? a.name : 'Secret')}</b>
         <p>${esc(d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }))}${m.type === 'video' && m.duration ? ' · ' + fmtDur(m.duration) : ''}${m.ai ? ' · <em>IA</em>' : ''}</p></div>`;
@@ -1450,6 +1453,42 @@ function createFeed(root, opts) {
     if (reshuffle) root.scrollTop = 0;
   };
 
+  // Pincer pour zoomer (comme TikTok) : l'interface s'efface pendant le geste, tout revient au relâchement
+  let pz = null, pinchEnd = 0;
+  const host = () => root.parentElement;
+  const onPinchMove = e => {
+    if (!pz || e.touches.length < 2) return;
+    e.preventDefault();
+    const [p1, p2] = e.touches;
+    const d = Math.hypot(p1.clientX - p2.clientX, p1.clientY - p2.clientY);
+    const mx = (p1.clientX + p2.clientX) / 2, my = (p1.clientY + p2.clientY) / 2;
+    const sc = clamp(d / pz.d, .85, 4);
+    pz.el.style.transform = `translate3d(${mx - pz.mx}px, ${my - pz.my}px, 0) scale(${sc})`;
+  };
+  root.addEventListener('touchstart', e => {
+    if (e.touches.length !== 2 || pz || F.cur < 0) return;
+    const fm = itemEl(F.cur)?.querySelector('.fm'); if (!fm) return;
+    clearTimeout(tapT);
+    const [p1, p2] = e.touches, r = fm.getBoundingClientRect();
+    const mx = (p1.clientX + p2.clientX) / 2, my = (p1.clientY + p2.clientY) / 2;
+    fm.style.transition = 'none'; fm.style.transformOrigin = `${mx - r.left}px ${my - r.top}px`;
+    pz = { el: fm, d: Math.max(20, Math.hypot(p1.clientX - p2.clientX, p1.clientY - p2.clientY)), mx, my };
+    root.addEventListener('touchmove', onPinchMove, { passive: false });
+    root.style.overflowY = 'hidden';
+    root.scrollTop = F.cur * root.clientHeight;
+    host().classList.add('zooming');
+  }, { passive: true });
+  const endPinch = e => {
+    if (!pz || e.touches.length >= 2) return;
+    const fm = pz.el; pz = null; pinchEnd = performance.now();
+    root.removeEventListener('touchmove', onPinchMove);
+    fm.style.transition = 'transform .38s cubic-bezier(.32,.72,0,1)'; fm.style.transform = '';
+    root.style.overflowY = ''; root.scrollTop = F.cur * root.clientHeight;
+    host().classList.remove('zooming');
+  };
+  root.addEventListener('touchend', endPinch, { passive: true });
+  root.addEventListener('touchcancel', endPinch, { passive: true });
+
   // Gestes : un appui = pause/lecture, double appui = j'aime
   let lastTap = 0, tapT = 0;
   root.addEventListener('click', async e => {
@@ -1463,9 +1502,10 @@ function createFeed(root, opts) {
       else if (act === 'save') flashSave(b, [m]);
       else if (act === 'profile') { if (a) openProfile(a); }
       else if (act === 'more' && a) runSheet('', mediaActions(m, a).filter(x => x && x.icon !== I.save));
+      else if (act === 'full') setImmersive(true);
       return;
     }
-    if (!e.target.closest('.fm')) return;
+    if (!e.target.closest('.fm') || performance.now() - pinchEnd < 350) return;
     const now = e.timeStamp;
     if (now - lastTap < 280) {
       clearTimeout(tapT); lastTap = 0;
@@ -1516,6 +1556,22 @@ document.querySelectorAll('.ftop').forEach(t => t.addEventListener('click', e =>
   Object.values(feeds).forEach(f => { f.order = null; f.dirty = true; });
   feeds[activeTab] && feeds[activeTab].refresh(true);
 }));
+
+/* Plein écran : masque toute l'interface, la barre du bas et la barre d'état */
+let immersive = false;
+const closeImmersive = () => setImmersive(false, true);
+function setImmersive(on, fromLayer) {
+  if (on === immersive) return;
+  immersive = on;
+  const f = topScreen()._feed;
+  $('#app').classList.toggle('immersive', on);
+  Bars && (on ? Bars.hide() : Bars.show()).catch(() => {});
+  if (on) openLayer(closeImmersive); else if (!fromLayer) dismissLayer(closeImmersive);
+  const fix = () => { if (f && f.cur >= 0) f.root.scrollTop = f.cur * f.root.clientHeight; };
+  requestAnimationFrame(() => { fix(); requestAnimationFrame(fix); });
+  setTimeout(fix, 250);
+}
+$('#immExit').addEventListener('click', () => setImmersive(false));
 
 function resumeTop() {
   const t = topScreen();
@@ -1568,7 +1624,7 @@ function renderSearch() {
   $('#sLabel').textContent = q ? (list.length ? 'Résultats' : 'Aucun résultat') : 'Suggestions';
   $('#sList').innerHTML = list.map(a => {
     const its = albumItems(a), nv = its.filter(m => m.type === 'video').length, np = its.length - nv, c = catOf(a);
-    return `<button class="s-row" data-id="${a.id}">${avatarHTML(a)}<span class="s-txt"><b>${esc(a.name)}</b><small>@${esc(a.name.toLowerCase().replace(/\s+/g, ''))}${c ? ' · ' + esc(c.name) : ''}</small><small>${fmtCount(nv)} vidéos · ${fmtCount(np)} photos</small></span></button>`;
+    return `<button class="s-row" data-id="${a.id}">${avatarHTML(a)}<span class="s-txt"><b>${esc(a.name)}</b><small>@${esc(a.name.toLowerCase().replace(/\s+/g, ''))}</small><small>${fmtCount(nv)} vidéos · ${fmtCount(np)} photos</small></span></button>`;
   }).join('') || (q ? '' : `<div class="empty">${I.album}<b>Aucun album</b>Touchez + pour créer un album et importer.</div>`);
 }
 $('#sInput').addEventListener('input', renderSearch);
@@ -1597,7 +1653,7 @@ function openProfile(a) {
     el.querySelector('.p-av').innerHTML = avatarHTML(a, 'big');
     el.querySelector('.p-name').textContent = a.name;
     el.querySelector('.title-sm').textContent = a.name;
-    el.querySelector('.p-handle').textContent = '@' + a.name.toLowerCase().replace(/\s+/g, '') + (catOf(a) ? ' · ' + catOf(a).name : '');
+    el.querySelector('.p-handle').textContent = '@' + a.name.toLowerCase().replace(/\s+/g, '');
     el.querySelector('[data-s="v"]').textContent = fmtCount(vids.length);
     el.querySelector('[data-s="p"]').textContent = fmtCount(pics.length);
     el.querySelector('[data-s="f"]').textContent = fmtCount(favs.length);
@@ -1764,7 +1820,6 @@ $('#lockNow').addEventListener('click', () => lock(false));
 $('#settingsBtn').addEventListener('click', async () => {
   const opts = [];
   if (bioOK) opts.push({ label: 'Déverrouillage par empreinte', toggle: v => { db.settings.bio = v; save(); }, on: db.settings.bio });
-  opts.push({ label: 'Aperçu des albums sur les catégories', toggle: v => { db.settings.stack = v; save(); renderHome(); }, on: db.settings.stack !== false });
   opts.push({ label: 'Lecture en boucle des vidéos', toggle: v => { db.settings.loop = v; save(); }, on: db.settings.loop });
   opts.push({ label: 'Modifier le code' });
   let ver = '';
