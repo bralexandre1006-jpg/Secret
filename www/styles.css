@@ -441,8 +441,17 @@ video.vfade.ready { opacity: 1; }
 .finfo b { font-size: 17px; font-weight: 850; }
 .finfo p { margin: 5px 0 0; font-size: 14px; font-weight: 600; color: rgba(255,255,255,.9); }
 .finfo em { font-style: normal; padding: 1px 6px; border-radius: 6px; font-size: 12px; font-weight: 850; background: rgba(120,80,255,.85); text-shadow: none; }
-.fprog { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: rgba(255,255,255,.18); z-index: 3; }
-.fprog i { display: block; height: 100%; background: rgba(255,255,255,.9); transform-origin: 0 50%; transform: scaleX(0); transition: transform .25s linear; }
+.fprog { position: absolute; left: 0; right: 0; bottom: 0; height: 26px; z-index: 4; display: flex; align-items: flex-end; touch-action: none; cursor: pointer; }
+.fprog b { position: relative; display: block; width: 100%; height: 2px; background: rgba(255,255,255,.2); transition: height .15s; }
+.fprog i { position: absolute; left: 0; top: 0; bottom: 0; width: 100%; background: rgba(255,255,255,.9); transform-origin: 0 50%; transform: scaleX(0); transition: transform .25s linear; }
+.fprog s { position: absolute; top: 50%; left: 0; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; background: #fff; box-shadow: 0 1px 6px rgba(0,0,0,.4); opacity: 0; transform: scale(.4); transition: opacity .15s, transform .2s; }
+.fi.scrub .fprog b { height: 5px; }
+.fi.scrub .fprog i { transition: none; }
+.fi.scrub .fprog s { opacity: 1; transform: none; }
+.ftime { position: absolute; left: 0; right: 0; bottom: 120px; z-index: 4; text-align: center; font-size: 26px; font-weight: 750; color: rgba(255,255,255,.7); text-shadow: 0 2px 10px rgba(0,0,0,.6); opacity: 0; transition: opacity .15s; pointer-events: none; font-variant-numeric: tabular-nums; }
+.ftime b { color: #fff; }
+.fi.scrub .ftime { opacity: 1; }
+.scrubbing .fside, .scrubbing .finfo, .scrubbing .ftop, .scrubbing .fs-back, .feedtab.scrubbing::after { opacity: 0; pointer-events: none; }
 .fplay { position: absolute; left: 50%; top: 50%; width: 76px; height: 76px; margin: -38px 0 0 -38px; z-index: 2; opacity: 0; transform: scale(1.3); transition: opacity .15s, transform .25s var(--spring); pointer-events: none; }
 .fplay svg { width: 100%; height: 100%; fill: rgba(255,255,255,.72); }
 .fi.paused .fplay { opacity: 1; transform: none; }
@@ -556,3 +565,4 @@ video.vfade.ready { opacity: 1; }
 /* Barre du bas : + exactement au centre (2 boutons de chaque côté) */
 .tabbar { display: grid; grid-template-columns: 1fr 1fr 72px 1fr 1fr; }
 .tabbar button { width: 100%; }
+.fi.scrub .fplay { opacity: 0 !important; }

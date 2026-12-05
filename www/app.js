@@ -1392,7 +1392,7 @@ function createFeed(root, opts) {
     F.filled.add(i);
     const a = ownerOf.get(m.id);
     const media = m.type === 'video'
-      ? `<video class="vfade" src="${fileSrc(m.path)}" loop playsinline preload="metadata"></video>${m.thumb ? `<img class="fposter" src="${fileSrc(m.thumb)}" alt="" draggable="false">` : ''}<div class="fplay">${TI.play}</div><div class="fprog"><i></i></div>`
+      ? `<video class="vfade" src="${fileSrc(m.path)}" loop playsinline preload="metadata"></video>${m.thumb ? `<img class="fposter" src="${fileSrc(m.thumb)}" alt="" draggable="false">` : ''}<div class="fplay">${TI.play}</div><div class="ftime"></div><div class="fprog"><b><i></i><s></s></b></div>`
       : `<img class="fphoto" src="${fileSrc(m.preview || m.path)}" decoding="async" alt="" draggable="false">`;
     el.innerHTML = `<div class="fm">${media}</div><div class="fshade"></div>
       <div class="fside">
@@ -1504,7 +1504,7 @@ function createFeed(root, opts) {
       else if (act === 'full') setImmersive(true);
       return;
     }
-    if (!e.target.closest('.fm') || performance.now() - pinchEnd < 350) return;
+    if (!e.target.closest('.fm') || e.target.closest('.fprog') || performance.now() - pinchEnd < 350) return;
     const now = e.timeStamp;
     if (now - lastTap < 280) {
       clearTimeout(tapT); lastTap = 0;
@@ -1525,9 +1525,37 @@ function createFeed(root, opts) {
   root.addEventListener('play', e => { const f = e.target.closest('.fi'); f && f.classList.remove('paused'); }, true);
   root.addEventListener('pause', e => { const f = e.target.closest('.fi'); f && f.classList.add('paused'); }, true);
   root.addEventListener('timeupdate', e => {
-    const v = e.target, bar = v.closest('.fi')?.querySelector('.fprog i');
-    if (bar && v.duration) bar.style.transform = `scaleX(${v.currentTime / v.duration})`;
+    const v = e.target, item = v.closest('.fi'); if (!item || item.classList.contains('scrub')) return;
+    const bar = item.querySelector('.fprog i'), knob = item.querySelector('.fprog s');
+    if (bar && v.duration) { const p = v.currentTime / v.duration; bar.style.transform = `scaleX(${p})`; knob.style.left = p * 100 + '%'; }
   }, true);
+
+  // Barre de progression utilisable : glisser pour avancer / revenir en arrière
+  let scrub = null;
+  const seekTo = x => {
+    const r = scrub.pg.getBoundingClientRect(), p = clamp((x - r.left) / r.width, 0, 1);
+    if (scrub.v.duration) scrub.v.currentTime = p * scrub.v.duration;
+    scrub.pg.querySelector('i').style.transform = `scaleX(${p})`;
+    scrub.pg.querySelector('s').style.left = p * 100 + '%';
+    scrub.item.querySelector('.ftime').innerHTML = `<b>${fmtDur(p * (scrub.v.duration || 0))}</b> / ${fmtDur(scrub.v.duration || 0)}`;
+  };
+  root.addEventListener('pointerdown', e => {
+    const pg = e.target.closest('.fprog'); if (!pg || scrub) return;
+    const item = pg.closest('.fi'), v = item && item.querySelector('video'); if (!v) return;
+    try { pg.setPointerCapture(e.pointerId); } catch (_) {}
+    scrub = { pg, v, item, id: e.pointerId, was: !v.paused };
+    v.pause(); item.classList.add('scrub'); host().classList.add('scrubbing');
+    seekTo(e.clientX);
+  });
+  root.addEventListener('pointermove', e => { if (scrub && e.pointerId === scrub.id) seekTo(e.clientX); });
+  const endScrub = e => {
+    if (!scrub || e.pointerId !== scrub.id) return;
+    const { v, item, was } = scrub; scrub = null; pinchEnd = performance.now();
+    item.classList.remove('scrub'); host().classList.remove('scrubbing');
+    if (was) v.play().catch(() => {});
+  };
+  root.addEventListener('pointerup', endScrub);
+  root.addEventListener('pointercancel', endScrub);
   return F;
 }
 
