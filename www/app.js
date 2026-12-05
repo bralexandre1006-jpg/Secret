@@ -1384,6 +1384,12 @@ const fmtCount = n => n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1).replace
 
 function canPlayNow() { return unlocked && !V && !document.hidden && $('#lock').classList.contains('hidden'); }
 
+// Mode allégé : plus aucun bouton sur les vidéos/photos (mémorisé)
+function setClean(v) {
+  db.settings.clean = !!v; save();
+  $('#app').classList.toggle('clean', !!v);
+}
+
 // Éléments déjà vus pendant cette session : ils ne reviennent pas dans Pour toi / Photos avant le prochain lancement
 const seenMedia = new Set();
 function createFeed(root, opts) {
@@ -1400,7 +1406,6 @@ function createFeed(root, opts) {
     el.innerHTML = `<div class="fm">${media}</div><div class="fshade"></div>
       <div class="fside">
         <button class="f-av" data-act="profile">${avatarHTML(a)}</button>
-        <button class="fbtn${m.fav ? ' on' : ''}" data-act="like" aria-label="J'aime">${TI.heart}</button>
         <button class="fbtn" data-act="save" aria-label="Enregistrer">${TI.dl}</button>
         <button class="fbtn" data-act="more" aria-label="Plus">${TI.more}</button>
         <button class="fbtn fbtn-sm" data-act="full" aria-label="Plein écran">${TI.full}</button>
@@ -1467,6 +1472,21 @@ function createFeed(root, opts) {
     F.refresh(true);
   }, true);
 
+  // Appui long sur l'image : alléger / réafficher l'interface (reste ainsi jusqu'au prochain appui long)
+  let lpT = 0, lpX = 0, lpY = 0;
+  const lpClear = () => clearTimeout(lpT);
+  root.addEventListener('touchstart', e => {
+    lpClear();
+    if (e.touches.length !== 1 || !e.target.closest('.fm') || e.target.closest('.fprog')) return;
+    lpX = e.touches[0].clientX; lpY = e.touches[0].clientY;
+    lpT = setTimeout(() => { if (pz) return; pinchEnd = performance.now() + 400; clearTimeout(tapT); navigator.vibrate && navigator.vibrate(12); setClean(!db.settings.clean); }, 450);
+  }, { passive: true });
+  root.addEventListener('touchmove', e => { if (Math.hypot(e.touches[0].clientX - lpX, e.touches[0].clientY - lpY) > 10) lpClear(); }, { passive: true });
+  root.addEventListener('touchend', lpClear, { passive: true });
+  root.addEventListener('touchcancel', lpClear, { passive: true });
+  root.addEventListener('scroll', lpClear, { passive: true });
+  root.addEventListener('contextmenu', e => e.preventDefault());
+
   // Pincer pour zoomer (comme TikTok) : l'interface s'efface pendant le geste, tout revient au relâchement
   let pz = null, pinchEnd = 0;
   const host = () => root.parentElement;
@@ -1499,6 +1519,7 @@ function createFeed(root, opts) {
     fm.style.transition = 'transform .38s cubic-bezier(.32,.72,0,1)'; fm.style.transform = '';
     root.style.overflowY = ''; root.scrollTop = F.cur * root.clientHeight;
     host().classList.remove('zooming');
+    setClean(true);
   };
   root.addEventListener('touchend', endPinch, { passive: true });
   root.addEventListener('touchcancel', endPinch, { passive: true });
@@ -2004,6 +2025,7 @@ $('#settingsBtn').addEventListener('click', async () => {
   try { bioOK = !!(await Vault.biometricAvailable()).available; } catch (e) { bioOK = false; }
   renderHome();
   syncFeedTop();
+  $('#app').classList.toggle('clean', !!db.settings.clean);
   showTab('foryou');
   await sleep(1150);
   const sp = $('#splash'); sp.classList.add('out'); setTimeout(() => sp.remove(), 400);

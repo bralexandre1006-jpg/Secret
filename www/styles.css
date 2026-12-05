@@ -569,3 +569,13 @@ video.vfade.ready { opacity: 1; }
 
 .fend .fempty { padding: 40px; }
 .fagain { flex: none; margin-top: 18px; padding: 0 22px; color: #fff; }
+
+/* Mode allégé (appui long / après un zoom) */
+.app.clean .fside, .app.clean .finfo, .app.clean .ftop, .app.clean .fshade, .app.clean .fs-back, .app.clean .feedtab::after { opacity: 0; pointer-events: none; }
+
+/* Boutons du flux plus discrets */
+.fside { gap: 16px; bottom: 76px; right: calc(var(--sar) + 6px); }
+.f-av .av { width: 40px; height: 40px; font-size: 16px; box-shadow: 0 0 0 1.5px #fff; }
+.fbtn svg { width: 30px; height: 30px; }
+.fbtn-sm svg { width: 24px; height: 24px; }
+.finfo b { font-size: 15px; }
