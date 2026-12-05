@@ -113,7 +113,7 @@ const viewItems = a => { const k = kindOf(); const l = albumItems(a); return k =
 const albumCover = a => db.media[a.cover] || (a.items.length ? db.media[a.items[a.items.length - 1]] : null);
 const catAlbums = c => c.albums.map(id => db.albums[id]).filter(Boolean);
 const catCover = c => db.media[c.cover] || catAlbums(c).map(albumCover).find(Boolean) || null;
-const catOf = a => db.cats.find(c => c.id === a.cat);
+const catOf = a => a ? db.cats.find(c => c.id === a.cat) : null;
 
 function isReferenced(id) {
   if (db.cats.some(c => c.cover === id)) return true;
@@ -301,11 +301,12 @@ const catMenu = c => runSheet(c.name, catActions(c));
 
 /* ================= Pile d'écrans ================= */
 const stack = [];
-function topScreen() { return stack.length ? stack[stack.length - 1] : $('#home'); }
+function topScreen() { return stack.length ? stack[stack.length - 1] : tabEl(activeTab); }
 function pushScreen(el) {
   const prev = topScreen();
   $('#app').appendChild(el);
-  el.classList.add('push-in');
+  el.classList.add('push-in', 'pushed');
+  if (prev._feed) { prev._feed.pause(); prev._feed.visible = false; }
   prev.classList.remove('returning'); prev.classList.add('under');
   setTimeout(() => prev.querySelectorAll('video').forEach(v => v.pause()), 480);
   stack.push(el);
@@ -313,6 +314,8 @@ function pushScreen(el) {
     stack.splice(stack.indexOf(el), 1);
     const p = topScreen(); p.classList.remove('under'); p.classList.add('returning');
     p.querySelectorAll('video.cover-media').forEach(v => v.play().catch(() => {}));
+    if (p._feed) { p._feed.visible = true; p._feed.dirty ? p._feed.refresh() : p._feed.resume(); }
+    if (el._feed) el._feed.visible = false;
     el.classList.remove('push-in'); el.classList.add('push-out');
     el.querySelectorAll('video').forEach(v => v.pause());
     setTimeout(() => el.remove(), 430);
@@ -329,7 +332,11 @@ function pushScreen(el) {
   }
   el.querySelector('.back')?.addEventListener('click', () => dismissLayer(close));
 }
-function refreshAll() { renderHome(); stack.forEach(s => s._render && s._render()); }
+function refreshLight() { renderHome(); stack.forEach(s => s._render && s._render()); }
+function refreshAll() {
+  refreshLight();
+  if (typeof renderSearch === 'function') { renderSearch(); markFeedsDirty(); }
+}
 
 /* ================= Catégorie ================= */
 function openCategory(c) {
@@ -1146,7 +1153,7 @@ function viewerAction(act, btn) {
   else if (act === 'fav') {
     m.fav = !m.fav; save(); updateViewerChrome(true);
     btn.classList.remove('pop'); void btn.offsetWidth; btn.classList.add('pop');
-    refreshAll();
+    refreshLight();
   }
   else if (act === 'info') {
     const d = new Date(m.taken || m.added);
@@ -1344,6 +1351,286 @@ function go(dir) {
   el.addEventListener('pointerup', stopScrub); el.addEventListener('pointercancel', stopScrub);
 })();
 
+
+/* ================= Interface façon TikTok : onglets, flux, recherche, profils ================= */
+const TI = {
+  heart: '<svg viewBox="0 0 24 24"><path d="M12 21s-8.5-5.1-8.5-11.4A4.8 4.8 0 0 1 12 6.7a4.8 4.8 0 0 1 8.5 2.9C20.5 15.9 12 21 12 21z"/></svg>',
+  dl: '<svg viewBox="0 0 24 24"><path d="M12 4v11m0 0l-4.5-4.5M12 15l4.5-4.5M5 19.5h14"/></svg>',
+  more: '<svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="19" cy="12" r="1.9"/></svg>',
+  play: '<svg viewBox="0 0 24 24"><path d="M7 4.5v15a1 1 0 0 0 1.5.86l12.4-7.5a1 1 0 0 0 0-1.72L8.5 3.64A1 1 0 0 0 7 4.5z"/></svg>',
+  vids: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M10 9v6l5-3z"/></svg>',
+  pics: '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 16l5-5 4 4 3-3 6 6"/><circle cx="16" cy="9" r="1.5"/></svg>',
+  favs: '<svg viewBox="0 0 24 24"><path d="M12 20s-7.5-4.5-7.5-10A4.2 4.2 0 0 1 12 7.4a4.2 4.2 0 0 1 7.5 2.6c0 5.5-7.5 10-7.5 10z"/></svg>'
+};
+let activeTab = 'foryou';
+const TABS = { foryou: 'tabFeed', photos: 'tabPhotos', search: 'tabSearch', lib: 'home' };
+const tabEl = t => document.getElementById(TABS[t]);
+const ownerOf = new Map();
+function buildOwners() {
+  ownerOf.clear();
+  db.cats.forEach(c => c.albums.forEach(aid => { const a = db.albums[aid]; if (a) a.items.forEach(id => { if (db.media[id] && !ownerOf.has(id)) ownerOf.set(id, a); }); }));
+}
+const shuffle = arr => { for (let i = arr.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [arr[i], arr[j]] = [arr[j], arr[i]]; } return arr; };
+const kindOk = (m, k) => k === 'all' || (k === 'ai' ? !!m.ai : !m.ai);
+function avatarHTML(a, cls = '') {
+  const m = a && albumCover(a);
+  return m && m.thumb ? `<span class="av ${cls}"><img src="${fileSrc(m.thumb)}" alt="" draggable="false"></span>`
+    : `<span class="av av-l ${cls}">${esc(((a && a.name) || '?').slice(0, 1).toUpperCase())}</span>`;
+}
+const fmtCount = n => n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1).replace('.', ',') + 'k' : String(n);
+
+function canPlayNow() { return unlocked && !V && !document.hidden && $('#lock').classList.contains('hidden'); }
+
+function createFeed(root, opts) {
+  const F = { root, list: [], cur: -1, filled: new Set(), visible: false, dirty: true, order: null };
+  let io = null;
+  const itemEl = i => root.querySelector(`.fi[data-i="${i}"]`);
+  const fill = i => {
+    const el = itemEl(i), m = F.list[i]; if (!el || !m || F.filled.has(i)) return;
+    F.filled.add(i);
+    const a = ownerOf.get(m.id), d = new Date(m.taken || m.added);
+    const media = m.type === 'video'
+      ? `<video class="vfade" src="${fileSrc(m.path)}" loop playsinline preload="metadata"></video>${m.thumb ? `<img class="fposter" src="${fileSrc(m.thumb)}" alt="" draggable="false">` : ''}<div class="fplay">${TI.play}</div><div class="fprog"><i></i></div>`
+      : `<img class="fphoto" src="${fileSrc(m.preview || m.path)}" decoding="async" alt="" draggable="false">`;
+    el.innerHTML = `<div class="fm">${media}</div><div class="fshade"></div>
+      <div class="fside">
+        <button class="f-av" data-act="profile">${avatarHTML(a)}</button>
+        <button class="fbtn${m.fav ? ' on' : ''}" data-act="like">${TI.heart}<span>J'aime</span></button>
+        <button class="fbtn" data-act="save">${TI.dl}<span>Enregistrer</span></button>
+        <button class="fbtn" data-act="more">${TI.more}<span>Plus</span></button>
+      </div>
+      <div class="finfo"><b data-act="profile">@${esc(a ? a.name : 'Secret')}</b>
+        <p>${esc(d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }))}${m.type === 'video' && m.duration ? ' · ' + fmtDur(m.duration) : ''}${m.ai ? ' · <em>IA</em>' : ''}</p></div>`;
+  };
+  const clear = i => {
+    const el = itemEl(i); F.filled.delete(i); if (!el) return;
+    const v = el.querySelector('video'); if (v) { v.pause(); v.removeAttribute('src'); v.load(); }
+    el.innerHTML = '';
+  };
+  const curVideo = () => { const el = itemEl(F.cur); return el && el.querySelector('video'); };
+  const activate = i => {
+    if (i === F.cur) return;
+    const prev = curVideo(); if (prev) { prev.pause(); prev.preload = 'metadata'; }
+    F.cur = i;
+    const keep = new Set();
+    for (let k = i - 1; k <= i + 2; k++) if (k >= 0 && k < F.list.length) { keep.add(k); fill(k); }
+    [...F.filled].forEach(k => { if (!keep.has(k)) clear(k); });
+    const v = curVideo();
+    if (v) { v.preload = 'auto'; v.currentTime = 0; if (F.visible && canPlayNow()) v.play().catch(() => {}); }
+    const next = itemEl(i + 1)?.querySelector('video'); if (next) next.preload = 'auto';
+  };
+  F.pause = () => { const v = curVideo(); if (v) v.pause(); };
+  F.resume = () => { const v = curVideo(); if (v && F.visible && canPlayNow()) v.play().catch(() => {}); };
+  F.current = () => F.list[F.cur];
+  F.build = (ids, startId) => {
+    if (io) io.disconnect();
+    [...F.filled].forEach(clear); F.cur = -1;
+    F.list = ids.map(id => db.media[id]).filter(Boolean);
+    root.innerHTML = F.list.length ? F.list.map((m, i) => `<div class="fi" data-i="${i}"></div>`).join('') : `<div class="fempty">${opts.empty}</div>`;
+    const start = startId ? Math.max(0, F.list.findIndex(m => m.id === startId)) : 0;
+    io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) activate(+e.target.dataset.i); }), { root, threshold: 0.6 });
+    root.querySelectorAll('.fi').forEach(el => io.observe(el));
+    root.scrollTop = start * root.clientHeight;
+    if (F.list.length) activate(start);
+    F.dirty = false;
+  };
+  F.refresh = (reshuffle) => {
+    if (!opts.source) return;
+    const ids = opts.source();
+    if (reshuffle || !F.order) F.order = shuffle(ids.slice());
+    else {
+      const set = new Set(ids), known = new Set(F.order);
+      const fresh = shuffle(ids.filter(id => !known.has(id)));
+      const kept = F.order.filter(id => set.has(id));
+      const curId = F.current() && F.current().id, at = Math.max(0, kept.indexOf(curId) + 1);
+      kept.splice(at, 0, ...fresh); F.order = kept;
+    }
+    const cur = F.current(), keepId = !reshuffle && cur && F.order.includes(cur.id) ? cur.id : null;
+    F.build(F.order, keepId);
+    if (reshuffle) root.scrollTop = 0;
+  };
+
+  // Gestes : un appui = pause/lecture, double appui = j'aime
+  let lastTap = 0, tapT = 0;
+  root.addEventListener('click', async e => {
+    const b = e.target.closest('[data-act]');
+    const item = e.target.closest('.fi'); if (!item) return;
+    const m = F.list[+item.dataset.i]; if (!m) return;
+    const a = ownerOf.get(m.id);
+    if (b) {
+      const act = b.dataset.act;
+      if (act === 'like') { m.fav = !m.fav; save(); b.classList.toggle('on', !!m.fav); b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop'); refreshLight(); }
+      else if (act === 'save') flashSave(b, [m]);
+      else if (act === 'profile') { if (a) openProfile(a); }
+      else if (act === 'more' && a) runSheet('', mediaActions(m, a).filter(x => x && x.icon !== I.save));
+      return;
+    }
+    if (!e.target.closest('.fm')) return;
+    const now = e.timeStamp;
+    if (now - lastTap < 280) {
+      clearTimeout(tapT); lastTap = 0;
+      if (!m.fav) { m.fav = true; save(); item.querySelector('[data-act="like"]')?.classList.add('on'); refreshLight(); }
+      const r = root.getBoundingClientRect();
+      const h = document.createElement('div'); h.className = 'burst'; h.innerHTML = TI.heart;
+      h.style.left = (e.clientX - r.left) + 'px'; h.style.top = (e.clientY - r.top) + 'px';
+      item.appendChild(h); setTimeout(() => h.remove(), 800);
+      navigator.vibrate && navigator.vibrate(10);
+    } else {
+      lastTap = now;
+      tapT = setTimeout(() => {
+        const v = item.querySelector('video'); if (!v) return;
+        if (v.paused) v.play().catch(() => {}); else v.pause();
+      }, 280);
+    }
+  });
+  root.addEventListener('play', e => { const f = e.target.closest('.fi'); f && f.classList.remove('paused'); }, true);
+  root.addEventListener('pause', e => { const f = e.target.closest('.fi'); f && f.classList.add('paused'); }, true);
+  root.addEventListener('timeupdate', e => {
+    const v = e.target, bar = v.closest('.fi')?.querySelector('.fprog i');
+    if (bar && v.duration) bar.style.transform = `scaleX(${v.currentTime / v.duration})`;
+  }, true);
+  return F;
+}
+
+const feedKind = () => db.settings.feedKind || 'all';
+function mediaIds(type) {
+  buildOwners();
+  const k = feedKind();
+  return [...ownerOf.keys()].filter(id => { const m = db.media[id]; return m.type === type && kindOk(m, k); });
+}
+const feeds = {
+  foryou: createFeed($('#feedV'), { source: () => mediaIds('video'), empty: `${TI.vids}<b>Aucune vidéo</b>Touchez + pour importer vos vidéos.` }),
+  photos: createFeed($('#feedP'), { source: () => mediaIds('image'), empty: `${TI.pics}<b>Aucune photo</b>Touchez + pour importer vos photos.` })
+};
+$('#tabFeed')._feed = feeds.foryou; $('#tabPhotos')._feed = feeds.photos;
+function markFeedsDirty() {
+  Object.entries(feeds).forEach(([t, f]) => { f.dirty = true; if (t === activeTab && f.visible && !stack.length) f.refresh(); });
+  stack.forEach(s => { if (s._feed) { s._feed.dirty = true; s._render && s._render(); } });
+}
+function syncFeedTop() {
+  document.querySelectorAll('.ftop [data-fk]').forEach(b => b.classList.toggle('on', b.dataset.fk === feedKind()));
+}
+document.querySelectorAll('.ftop').forEach(t => t.addEventListener('click', e => {
+  const b = e.target.closest('[data-fk]'); if (!b) return;
+  db.settings.feedKind = b.dataset.fk; save(); syncFeedTop();
+  Object.values(feeds).forEach(f => { f.order = null; f.dirty = true; });
+  feeds[activeTab] && feeds[activeTab].refresh(true);
+}));
+
+function resumeTop() {
+  const t = topScreen();
+  if (t && t._feed) { t._feed.visible = true; t._feed.resume(); }
+}
+
+function showTab(name) {
+  if (name === 'add') { quickImport(); return; }
+  if (stack.length) return;
+  const reselect = name === activeTab;
+  Object.keys(TABS).forEach(t => {
+    const el = tabEl(t), on = t === name;
+    el.classList.toggle('off', !on);
+    if (el._feed) { el._feed.visible = on; if (!on) el._feed.pause(); }
+  });
+  if (activeTab === 'lib' && name !== 'lib') document.querySelectorAll('#home video.cover-media').forEach(v => v.pause());
+  activeTab = name;
+  document.querySelectorAll('#tabbar [data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === name));
+  $('#tabbar').classList.toggle('dark', name === 'foryou' || name === 'photos');
+  const f = feeds[name];
+  if (f) {
+    if (reselect) f.refresh(true);
+    else if (f.dirty || !f.order) f.refresh(!f.order);
+    else f.resume();
+  }
+  if (name === 'search') renderSearch();
+  if (name === 'lib') { renderHome(); document.querySelectorAll('#home video.cover-media').forEach(v => v.play().catch(() => {})); }
+}
+$('#tabbar').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) showTab(b.dataset.tab); });
+
+async function quickImport() {
+  if (!Object.keys(db.albums).length) {
+    const name = await dialog({ title: 'Nouvel album', msg: 'Créez un album pour y importer vos photos et vidéos.', input: true, ok: 'Créer' });
+    if (!name) return;
+    const c = db.cats[0], na = { id: uid(), name, cat: c.id, cover: null, items: [], created: Date.now() };
+    db.albums[na.id] = na; c.albums.push(na.id); save(); refreshAll();
+    return importInto(na);
+  }
+  const a = await pickAlbum('Importer dans un album', null);
+  if (a) importInto(a);
+}
+
+/* Recherche */
+const norm = t => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+function renderSearch() {
+  buildOwners();
+  const q = norm($('#sInput').value.trim());
+  const list = Object.values(db.albums).filter(a => !q || norm(a.name).includes(q))
+    .sort((x, y) => q ? norm(x.name).indexOf(q) - norm(y.name).indexOf(q) || y.items.length - x.items.length : y.items.length - x.items.length);
+  $('#sLabel').textContent = q ? (list.length ? 'Résultats' : 'Aucun résultat') : 'Suggestions';
+  $('#sList').innerHTML = list.map(a => {
+    const its = albumItems(a), nv = its.filter(m => m.type === 'video').length, np = its.length - nv, c = catOf(a);
+    return `<button class="s-row" data-id="${a.id}">${avatarHTML(a)}<span class="s-txt"><b>${esc(a.name)}</b><small>@${esc(a.name.toLowerCase().replace(/\s+/g, ''))}${c ? ' · ' + esc(c.name) : ''}</small><small>${fmtCount(nv)} vidéos · ${fmtCount(np)} photos</small></span></button>`;
+  }).join('') || (q ? '' : `<div class="empty">${I.album}<b>Aucun album</b>Touchez + pour créer un album et importer.</div>`);
+}
+$('#sInput').addEventListener('input', renderSearch);
+$('#sList').addEventListener('click', e => { const r = e.target.closest('[data-id]'); if (r) { $('#sInput').blur(); openProfile(db.albums[r.dataset.id]); } });
+
+/* Profil d'album façon TikTok */
+function openProfile(a) {
+  if (!a) return;
+  let tab = 'v';
+  const el = h(`<section class="screen prof"><div class="scroller">
+    <div class="nav"><button class="icon-btn glass back" aria-label="Retour">${I.back}</button><span class="title-sm"></span>
+      <div class="right"><button class="icon-btn glass" data-act="menu" aria-label="Options">${I.more}</button></div></div>
+    <div class="p-head"><div class="p-av"></div><h2 class="p-name"></h2><p class="p-handle"></p>
+      <div class="p-stats"><div><b data-s="v"></b><span>Vidéos</span></div><div><b data-s="p"></b><span>Photos</span></div><div><b data-s="f"></b><span>Favoris</span></div></div>
+      <div class="p-btns"><button class="p-btn" data-act="edit">Modifier l'album</button><button class="p-btn" data-act="manage">Gérer</button><button class="p-btn sq" data-act="import" aria-label="Importer">${I.plus}</button></div>
+    </div>
+    <div class="p-tabs"><button data-pt="v">${TI.vids}</button><button data-pt="p">${TI.pics}</button><button data-pt="f">${TI.favs}</button><i class="p-ind"></i></div>
+    <div class="p-grid"></div></div></section>`);
+  el._album = a;
+  const grid = el.querySelector('.p-grid');
+  let list = [];
+  el._render = () => {
+    if (!db.albums[a.id]) return;
+    const all = albumItems(a).slice().reverse();
+    const vids = all.filter(m => m.type === 'video'), pics = all.filter(m => m.type === 'image'), favs = all.filter(m => m.fav);
+    el.querySelector('.p-av').innerHTML = avatarHTML(a, 'big');
+    el.querySelector('.p-name').textContent = a.name;
+    el.querySelector('.title-sm').textContent = a.name;
+    el.querySelector('.p-handle').textContent = '@' + a.name.toLowerCase().replace(/\s+/g, '') + (catOf(a) ? ' · ' + catOf(a).name : '');
+    el.querySelector('[data-s="v"]').textContent = fmtCount(vids.length);
+    el.querySelector('[data-s="p"]').textContent = fmtCount(pics.length);
+    el.querySelector('[data-s="f"]').textContent = fmtCount(favs.length);
+    el.querySelectorAll('[data-pt]').forEach((b, i) => { b.classList.toggle('on', b.dataset.pt === tab); if (b.dataset.pt === tab) el.querySelector('.p-ind').style.transform = `translateX(${i * 100}%)`; });
+    list = tab === 'v' ? vids : tab === 'p' ? pics : favs;
+    grid.innerHTML = list.length ? list.map((m, i) => `<button class="pc" data-i="${i}">${m.thumb ? `<img src="${fileSrc(m.thumb)}" loading="lazy" decoding="async" alt="" draggable="false">` : ''}
+      ${m.type === 'video' ? `<span class="pc-d">${TI.play}${fmtDur(m.duration)}</span>` : ''}${m.ai ? '<span class="aib">IA</span>' : ''}${m.fav && tab !== 'f' ? `<span class="pc-f">${I.heartOn}</span>` : ''}</button>`).join('')
+      : `<div class="empty" style="grid-column:1/-1">${tab === 'v' ? TI.vids : tab === 'p' ? TI.pics : TI.favs}<b>${tab === 'v' ? 'Aucune vidéo' : tab === 'p' ? 'Aucune photo' : 'Aucun favori'}</b>${tab === 'f' ? 'Touchez deux fois une vidéo ou une photo pour l’aimer.' : 'Touchez + pour importer.'}</div>`;
+  };
+  el._render();
+  el.addEventListener('click', e => {
+    const pt = e.target.closest('[data-pt]'); if (pt) { tab = pt.dataset.pt; el._render(); return; }
+    const act = e.target.closest('[data-act]')?.dataset.act;
+    if (act === 'menu' || act === 'edit') { runSheet(a.name, albumActions(a)); return; }
+    if (act === 'manage') { openAlbum(a); return; }
+    if (act === 'import') { importInto(a); return; }
+    const c = e.target.closest('.pc'); if (!c) return;
+    openFeedScreen(list.map(m => m.id), list[+c.dataset.i].id, a);
+  });
+  pushScreen(el);
+}
+
+/* Flux plein écran ouvert depuis un profil */
+function openFeedScreen(ids, startId, a) {
+  const el = h(`<section class="screen feedscreen"><div class="feed"></div>
+    <button class="icon-btn fs-back back" aria-label="Retour">${I.back}</button></section>`);
+  pushScreen(el);
+  const F = createFeed(el.querySelector('.feed'), { empty: 'Vide' });
+  el._feed = F; F.visible = true;
+  F.build(ids, startId);
+  el._render = () => { if (F.dirty) { const cur = F.current(); F.build(ids.filter(id => db.media[id]), cur && cur.id); } };
+}
+
 /* Taux de rafraîchissement élevé seulement pendant les interactions (évite la chauffe) */
 (function adaptiveRefresh() {
   if (!isNative) return;
@@ -1453,8 +1740,9 @@ function unlock() {
   lockEl.classList.add('unlocking', 'leaving');
   setTimeout(() => {
     lockEl.className = 'lock hidden'; app.classList.remove('reveal');
-    document.querySelectorAll('#app video.cover-media').forEach(v => v.play().catch(() => {}));
+    if (activeTab === 'lib') document.querySelectorAll('#home video.cover-media').forEach(v => v.play().catch(() => {}));
     if (V) bindVideo();
+    resumeTop();
   }, 1600);
 }
 
@@ -1468,6 +1756,7 @@ let hiddenAt = 0;
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { hiddenAt = Date.now(); if (!busyExternal) pauseAll(); return; }
   if (unlocked && !busyExternal && Date.now() - hiddenAt > 1500) lock(false);
+  else if (unlocked) resumeTop();
 });
 
 /* ================= Réglages ================= */
@@ -1488,6 +1777,8 @@ $('#settingsBtn').addEventListener('click', async () => {
   await loadDb();
   try { bioOK = !!(await Vault.biometricAvailable()).available; } catch (e) { bioOK = false; }
   renderHome();
+  syncFeedTop();
+  showTab('foryou');
   lock(true);
 })();
 
