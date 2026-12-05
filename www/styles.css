@@ -429,10 +429,10 @@ video.vfade.ready { opacity: 1; }
 .ftop button { position: relative; padding: 6px 2px 9px; font-size: 17px; font-weight: 800; color: rgba(255,255,255,.62); text-shadow: 0 1px 4px rgba(0,0,0,.5); transition: color .2s; }
 .ftop button.on { color: #fff; }
 .ftop button.on::after { content: ""; position: absolute; left: 50%; bottom: 0; width: 24px; height: 3px; border-radius: 2px; background: #fff; transform: translateX(-50%); }
-.fside { position: absolute; right: calc(var(--sar) + 8px); bottom: 92px; z-index: 3; display: flex; flex-direction: column; align-items: center; gap: 18px; }
+.fside { position: absolute; right: calc(var(--sar) + 8px); bottom: 92px; z-index: 3; display: flex; flex-direction: column; align-items: center; gap: 22px; }
 .f-av .av { width: 50px; height: 50px; box-shadow: 0 0 0 2px #fff; }
 .fbtn { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 11.5px; font-weight: 700; text-shadow: 0 1px 3px rgba(0,0,0,.6); }
-.fbtn svg { width: 36px; height: 36px; fill: #fff; stroke: none; filter: drop-shadow(0 1px 3px rgba(0,0,0,.45)); transition: fill .2s; }
+.fbtn svg { width: 40px; height: 40px; fill: #fff; stroke: none; filter: drop-shadow(0 1px 3px rgba(0,0,0,.45)); transition: fill .2s; }
 .fbtn[data-act="save"] svg { fill: none; stroke: #fff; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 .fbtn.on svg { fill: #ff2d55; }
 .fbtn.pop svg { animation: pop .4s var(--spring); }

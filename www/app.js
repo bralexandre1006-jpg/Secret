@@ -1395,9 +1395,9 @@ function createFeed(root, opts) {
     el.innerHTML = `<div class="fm">${media}</div><div class="fshade"></div>
       <div class="fside">
         <button class="f-av" data-act="profile">${avatarHTML(a)}</button>
-        <button class="fbtn${m.fav ? ' on' : ''}" data-act="like">${TI.heart}<span>J'aime</span></button>
-        <button class="fbtn" data-act="save">${TI.dl}<span>Enregistrer</span></button>
-        <button class="fbtn" data-act="more">${TI.more}<span>Plus</span></button>
+        <button class="fbtn${m.fav ? ' on' : ''}" data-act="like" aria-label="J'aime">${TI.heart}</button>
+        <button class="fbtn" data-act="save" aria-label="Enregistrer">${TI.dl}</button>
+        <button class="fbtn" data-act="more" aria-label="Plus">${TI.more}</button>
       </div>
       <div class="finfo"><b data-act="profile">@${esc(a ? a.name : 'Secret')}</b>
         <p>${esc(d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }))}${m.type === 'video' && m.duration ? ' · ' + fmtDur(m.duration) : ''}${m.ai ? ' · <em>IA</em>' : ''}</p></div>`;
