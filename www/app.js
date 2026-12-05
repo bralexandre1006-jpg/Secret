@@ -1660,8 +1660,9 @@ function openProfile(a) {
     el.querySelectorAll('[data-pt]').forEach((b, i) => { b.classList.toggle('on', b.dataset.pt === tab); if (b.dataset.pt === tab) el.querySelector('.p-ind').style.transform = `translateX(${i * 100}%)`; });
     list = tab === 'v' ? vids : tab === 'p' ? pics : favs;
     grid.innerHTML = list.length ? list.map((m, i) => `<button class="pc" data-i="${i}">${m.thumb ? `<img src="${fileSrc(m.thumb)}" loading="lazy" decoding="async" alt="" draggable="false">` : ''}
-      ${m.type === 'video' ? `<span class="pc-d">${TI.play}${fmtDur(m.duration)}</span>` : ''}${m.ai ? '<span class="aib">IA</span>' : ''}${m.fav && tab !== 'f' ? `<span class="pc-f">${I.heartOn}</span>` : ''}</button>`).join('')
+      ${m.type === 'video' ? `<span class="pc-d">${TI.play}${fmtDur(m.duration)}</span>` : ''}${m.ai ? '<span class="aib">IA</span>' : ''}${m.fav && tab !== 'f' ? `<span class="pc-f">${I.heartOn}</span>` : ''}<span class="check">${I.check}</span></button>`).join('')
       : `<div class="empty" style="grid-column:1/-1">${tab === 'v' ? TI.vids : tab === 'p' ? TI.pics : TI.favs}<b>${tab === 'v' ? 'Aucune vidéo' : tab === 'p' ? 'Aucune photo' : 'Aucun favori'}</b>${tab === 'f' ? 'Touchez deux fois une vidéo ou une photo pour l’aimer.' : 'Touchez + pour importer.'}</div>`;
+    el._sel && el._sel.paint();
   };
   el._render();
   el.addEventListener('click', e => {
@@ -1674,6 +1675,121 @@ function openProfile(a) {
     openFeedScreen(list.map(m => m.id), list[+c.dataset.i].id, a);
   });
   pushScreen(el);
+  el._sel = makeSelectable({ el, grid, sc: el.querySelector('.scroller'), getItems: () => list, album: a });
+}
+
+/* Sélection multiple (appui long, glisser, Tout sélectionner) pour une grille de profil */
+function makeSelectable({ el, grid, sc, getItems, album: a }) {
+  const sel = new Set();
+  let on = false, drag = null, dragDone = false;
+  const nav = el.querySelector('.nav');
+  nav.insertAdjacentHTML('beforeend', `<div class="sel-bar hidden"><button class="pill glass" data-sa="all">Tout sélectionner</button><span class="sel-count"></span><button class="pill glass" data-sa="cancel">Annuler</button></div>`);
+  el.insertAdjacentHTML('beforeend', `<div class="toolbar glass hidden sel-tools">
+    <button class="tb-btn" data-sa="s-save" aria-label="Télécharger">${I.save}</button>
+    <button class="tb-btn" data-sa="s-zip" aria-label="Exporter en ZIP">${I.zip}</button>
+    <button class="tb-btn" data-sa="s-move" aria-label="Déplacer">${I.move}</button>
+    <button class="tb-btn" data-sa="s-add" aria-label="Ajouter à un album">${I.addTo}</button>
+    <button class="tb-btn tb-ai" data-sa="s-ai" aria-label="Mention IA">IA</button>
+    <button class="tb-btn" data-sa="s-cover" aria-label="Couverture">${I.cover}</button>
+    <button class="tb-btn danger" data-sa="s-del" aria-label="Supprimer">${I.trash}</button></div>`);
+  const bar = nav.querySelector('.sel-bar'), tools = el.querySelector('.sel-tools');
+  const selected = () => getItems().filter(m => sel.has(m.id));
+  const paint = () => {
+    const items = getItems(), ids = new Set(items.map(m => m.id));
+    [...sel].forEach(id => { if (!ids.has(id)) sel.delete(id); });
+    grid.classList.toggle('selecting', on);
+    grid.querySelectorAll('.pc').forEach(c => c.classList.toggle('sel', sel.has(items[+c.dataset.i]?.id)));
+    bar.querySelector('.sel-count').textContent = sel.size ? plural(sel.size, 'sélectionné', 'sélectionnés') : 'Sélectionner';
+    bar.querySelector('[data-sa="all"]').textContent = items.length && sel.size === items.length ? 'Tout désélectionner' : 'Tout sélectionner';
+    tools.querySelectorAll('.tb-btn').forEach(b => b.disabled = !sel.size);
+    tools.querySelector('[data-sa="s-cover"]').disabled = sel.size !== 1;
+  };
+  const leave = () => setOn(false, true);
+  function setOn(v, fromLayer) {
+    if (v === on) return;
+    on = v; sel.clear();
+    el.classList.toggle('selecting-mode', v);
+    bar.classList.toggle('hidden', !v); tools.classList.toggle('hidden', !v);
+    if (v) openLayer(leave); else if (!fromLayer) dismissLayer(leave);
+    paint();
+  }
+  // Appui long : sélectionne et permet de glisser pour étendre
+  longPress(grid, '.pc', (cell, p) => {
+    if (on) return;
+    const i = +cell.dataset.i, items = getItems(); if (!items[i]) return;
+    navigator.vibrate && navigator.vibrate(12);
+    setOn(true); sel.add(items[i].id); paint();
+    drag = { x: p.x, y: p.y, lx: p.x, ly: p.y, start: i, val: true, base: new Set(sel), active: true };
+    grid.addEventListener('touchmove', onDrag, { passive: false });
+    requestAnimationFrame(autoScroll);
+  });
+  const applyDrag = () => {
+    const c = document.elementFromPoint(drag.lx, drag.ly)?.closest('.pc'); if (!c || !grid.contains(c)) return;
+    const items = getItems(), j = +c.dataset.i, lo = Math.min(drag.start, j), hi = Math.max(drag.start, j);
+    sel.clear(); drag.base.forEach(x => sel.add(x));
+    for (let k = lo; k <= hi; k++) drag.val ? sel.add(items[k].id) : sel.delete(items[k].id);
+    paint();
+  };
+  const autoScroll = () => {
+    if (!drag || !drag.active) return;
+    const r = sc.getBoundingClientRect();
+    const v = drag.ly < r.top + 120 ? -(r.top + 120 - drag.ly) / 6 : drag.ly > r.bottom - 140 ? (drag.ly - (r.bottom - 140)) / 6 : 0;
+    if (v) { sc.scrollTop += v; applyDrag(); }
+    requestAnimationFrame(autoScroll);
+  };
+  function onDrag(e) {
+    if (!drag) return;
+    const t = e.touches[0];
+    if (!drag.active) {
+      const dx = Math.abs(t.clientX - drag.x), dy = Math.abs(t.clientY - drag.y);
+      if (dx > 8 && dx > dy) { drag.active = true; requestAnimationFrame(autoScroll); }
+      else if (dy > 10) { endDrag(); return; }
+      else return;
+    }
+    e.preventDefault();
+    drag.lx = t.clientX; drag.ly = t.clientY; applyDrag();
+  }
+  function endDrag() {
+    if (drag && drag.active) { dragDone = true; setTimeout(() => { dragDone = false; }, 350); }
+    drag = null; grid.removeEventListener('touchmove', onDrag);
+  }
+  // En sélection : glisser horizontalement depuis une miniature sélectionne une plage
+  grid.addEventListener('touchstart', e => {
+    if (!on || drag || e.touches.length > 1) return;
+    const c = e.target.closest('.pc'); if (!c) return;
+    const t = e.touches[0], items = getItems(), i = +c.dataset.i;
+    drag = { x: t.clientX, y: t.clientY, lx: t.clientX, ly: t.clientY, start: i, val: !sel.has(items[i].id), base: new Set(sel), active: false };
+    grid.addEventListener('touchmove', onDrag, { passive: false });
+  }, { passive: true });
+  grid.addEventListener('touchend', endDrag, { passive: true });
+  grid.addEventListener('touchcancel', endDrag, { passive: true });
+  grid.addEventListener('click', e => {
+    if (dragDone) { e.stopPropagation(); e.preventDefault(); dragDone = false; return; }
+    if (!on) return;
+    if (e.defaultPrevented) { e.stopPropagation(); return; }
+    e.stopPropagation();
+    const c = e.target.closest('.pc'); if (!c) return;
+    const m = getItems()[+c.dataset.i]; if (!m) return;
+    sel.has(m.id) ? sel.delete(m.id) : sel.add(m.id); paint();
+  }, true);
+  el.addEventListener('click', async e => {
+    const b = e.target.closest('[data-sa]'); if (!b || !on) return;
+    e.stopPropagation();
+    const act = b.dataset.sa, list = selected(), ids = list.map(m => m.id);
+    if (act === 'cancel') setOn(false);
+    else if (act === 'all') { const items = getItems(); if (sel.size === items.length) sel.clear(); else items.forEach(m => sel.add(m.id)); paint(); }
+    else if (act === 's-save') flashSave(b, list);
+    else if (act === 's-zip') { setOn(false); exportZip(`${a.name} (${list.length})`, list.map(m => zipEntry(m))); }
+    else if (act === 's-move' || act === 's-add') { if (await moveMedia(ids, a, act === 's-add')) setOn(false); }
+    else if (act === 's-ai') {
+      const i = await sheet({ title: plural(list.length, 'élément', 'éléments'), opts: [{ label: 'Mentionner « IA »' }, { label: 'Mentionner « Real »' }] });
+      if (i == null) return;
+      list.forEach(m => { m.ai = i === 0; }); save(); setOn(false); refreshAll();
+    }
+    else if (act === 's-cover') { await chooseCover(list[0], a); setOn(false); }
+    else if (act === 's-del') { if (await deleteMedia(a, ids)) setOn(false); }
+  }, true);
+  return { paint, isOn: () => on };
 }
 
 /* Flux plein écran ouvert depuis un profil */
@@ -1834,6 +1950,8 @@ $('#settingsBtn').addEventListener('click', async () => {
   renderHome();
   syncFeedTop();
   showTab('foryou');
+  await sleep(1150);
+  const sp = $('#splash'); sp.classList.add('out'); setTimeout(() => sp.remove(), 400);
   lock(true);
 })();
 
