@@ -552,3 +552,7 @@ video.vfade.ready { opacity: 1; }
 .pc.sel img { opacity: .78; }
 .pc.pressing { transform: scale(.95); transition: transform .45s cubic-bezier(.3,.7,.3,1); }
 .prof .sel-tools { z-index: 6; }
+
+/* Barre du bas : + exactement au centre (2 boutons de chaque côté) */
+.tabbar { display: grid; grid-template-columns: 1fr 1fr 72px 1fr 1fr; }
+.tabbar button { width: 100%; }

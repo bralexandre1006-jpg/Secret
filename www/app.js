@@ -1579,6 +1579,7 @@ function resumeTop() {
 
 function showTab(name) {
   if (name === 'add') { quickImport(); return; }
+  if (name === 'settings') return;
   if (stack.length) return;
   const reselect = name === activeTab;
   Object.keys(TABS).forEach(t => {
