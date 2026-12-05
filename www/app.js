@@ -1390,7 +1390,7 @@ function createFeed(root, opts) {
   const fill = i => {
     const el = itemEl(i), m = F.list[i]; if (!el || !m || F.filled.has(i)) return;
     F.filled.add(i);
-    const a = ownerOf.get(m.id), d = new Date(m.taken || m.added);
+    const a = ownerOf.get(m.id);
     const media = m.type === 'video'
       ? `<video class="vfade" src="${fileSrc(m.path)}" loop playsinline preload="metadata"></video>${m.thumb ? `<img class="fposter" src="${fileSrc(m.thumb)}" alt="" draggable="false">` : ''}<div class="fplay">${TI.play}</div><div class="fprog"><i></i></div>`
       : `<img class="fphoto" src="${fileSrc(m.preview || m.path)}" decoding="async" alt="" draggable="false">`;
@@ -1402,8 +1402,7 @@ function createFeed(root, opts) {
         <button class="fbtn" data-act="more" aria-label="Plus">${TI.more}</button>
         <button class="fbtn fbtn-sm" data-act="full" aria-label="Plein écran">${TI.full}</button>
       </div>
-      <div class="finfo"><b data-act="profile">@${esc(a ? a.name : 'Secret')}</b>
-        <p>${esc(d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }))}${m.type === 'video' && m.duration ? ' · ' + fmtDur(m.duration) : ''}${m.ai ? ' · <em>IA</em>' : ''}</p></div>`;
+      <div class="finfo"><b data-act="profile">@${esc(a ? a.name : 'Secret')}</b></div>`;
   };
   const clear = i => {
     const el = itemEl(i); F.filled.delete(i); if (!el) return;
