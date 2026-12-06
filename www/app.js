@@ -66,6 +66,7 @@ const WebVault = {
   async canDeleteFromGallery() { return { available: false }; },
   async appInfo() { return { version: '' }; },
   async boost() {},
+  async setLauncherIcon() {},
   async ensurePreviews() { return { previews: {} }; },
   async deleteFromGallery() { return { deleted: false }; },
   async exportZip() { throw new Error('android'); },
@@ -108,7 +109,7 @@ const albumItems = a => {
   if (a.sort === 'added') return l;
   return a.sort === 'new' ? l.sort((x, y) => sortKey(y) - sortKey(x)) : l.sort((x, y) => sortKey(x) - sortKey(y));
 };
-const kindOf = () => db.settings.kind || 'all';
+const kindOf = () => 'all';
 const viewItems = a => { const k = kindOf(); const l = albumItems(a); return k === 'all' ? l : l.filter(m => k === 'ai' ? m.ai : !m.ai); };
 const albumCover = a => db.media[a.cover] || (a.items.length ? db.media[a.items[a.items.length - 1]] : null);
 const catAlbums = c => c.albums.map(id => db.albums[id]).filter(Boolean);
@@ -234,7 +235,7 @@ const fmtDur = s => { s = Math.max(0, Math.round(s || 0)); return `${Math.floor(
 /* ================= Accueil ================= */
 let homeKey = '';
 function renderHome() {
-  if (!document.querySelector('[data-tab="lib"]')) return;
+  if (db.settings.ui !== 'classic') return;
   phN = 0;
   const box = $('#cats');
   const key = (db.settings.stack === false ? 'n' : 's') + db.cats.map(c => [c.name, c.cover, catAlbums(c).map(a => a.id + ':' + a.items.length + ':' + (albumCover(a) || {}).id).join(','), (catCover(c) || {}).id].join('|')).join('/');
@@ -413,7 +414,6 @@ function openAlbum(a) {
       <div class="right"><button class="pill glass" data-act="select">Sélectionner</button>
       <button class="icon-btn glass" data-act="menu" aria-label="Options">${I.more}</button></div></div>
     <h1 class="big-title"></h1><p class="sub"></p>
-    <div class="seg glass"><i class="seg-thumb"></i><button data-kind="all">Tout</button><button data-kind="real">Real</button><button data-kind="ai">IA</button></div>
     <div class="grid"></div><div class="grid-foot"></div></div>
     <button class="fab glass" data-act="add" aria-label="Importer">${I.plus}</button>
     <div class="toolbar glass hidden">
@@ -421,7 +421,6 @@ function openAlbum(a) {
       <button class="tb-btn" data-act="s-zip" aria-label="Exporter en ZIP">${I.zip}</button>
       <button class="tb-btn" data-act="s-move" aria-label="Déplacer">${I.move}</button>
       <button class="tb-btn" data-act="s-add" aria-label="Ajouter à un album">${I.addTo}</button>
-      <button class="tb-btn tb-ai" data-act="s-ai" aria-label="Mention IA">IA</button>
       <button class="tb-btn" data-act="s-cover" aria-label="Couverture">${I.cover}</button>
       <button class="tb-btn danger" data-act="s-del" aria-label="Supprimer">${I.trash}</button>
     </div></section>`);
@@ -433,8 +432,8 @@ function openAlbum(a) {
     items = viewItems(a);
     const all = albumItems(a), nAi = all.filter(m => m.ai).length;
     el.querySelector('.big-title').textContent = a.name;
-    el.querySelector('.sub').textContent = countLabel(all) + (nAi ? ` · ${nAi} IA` : '');
-    const k = kindOf(), seg = el.querySelector('.seg');
+    el.querySelector('.sub').textContent = countLabel(all);
+    const k = kindOf(), seg = el.querySelector('.seg') || document.createElement('div');
     seg.dataset.k = k;
     seg.querySelectorAll('[data-kind]').forEach(b => b.classList.toggle('on', b.dataset.kind === k));
     grid.className = `grid c${db.settings.cols}${selecting ? ' selecting' : ''}`;
@@ -448,7 +447,7 @@ function openAlbum(a) {
         month = mo;
         return `${head}<div class="cell${sel.has(m.id) ? ' sel' : ''}" data-i="${i}">
       ${m.thumb ? `<img src="${fileSrc(m.thumb)}" loading="lazy" decoding="async" draggable="false" alt="">` : `<div class="cover-empty ph-${i % 4}">${I.photos}</div>`}
-      ${m.type === 'video' ? `<span class="dur">${fmtDur(m.duration)}</span>` : ''}${m.fav ? `<span class="favb">${I.heartOn}</span>` : ''}${m.ai ? '<span class="aib">IA</span>' : ''}<span class="check">${I.check}</span></div>`;
+      ${m.type === 'video' ? `<span class="dur">${fmtDur(m.duration)}</span>` : ''}${m.fav ? `<span class="favb">${I.heartOn}</span>` : ''}<span class="check">${I.check}</span></div>`;
       }).join('');
       if (!items.length) grid.innerHTML = all.length
         ? `<div class="empty" style="grid-column:1/-1">${I.photos}<b>Aucun élément ${k === 'ai' ? 'IA' : 'Real'}</b>${k === 'ai' ? 'Sélectionnez des photos puis touchez « IA » pour les marquer.' : 'Tous les éléments de cet album sont marqués IA.'}</div>`
@@ -473,7 +472,7 @@ function openAlbum(a) {
     el.querySelector('.nav').classList.toggle('scrolled', sc.scrollTop > 44);
     el.querySelectorAll('.toolbar .tb-btn').forEach(b => b.disabled = !sel.size);
     el.querySelector('[data-act="s-cover"]').disabled = sel.size !== 1;
-    el.querySelector('.seg').classList.toggle('hidden', selecting);
+
   }
   function setSelecting(on) {
     selecting = on; sel.clear();
@@ -767,7 +766,6 @@ function mediaActions(m, a, onSelect) {
     { label: 'Déplacer vers un album', icon: I.move, run: () => moveMedia([m.id], a, false) },
     { label: 'Ajouter à un album', icon: I.addTo, run: () => moveMedia([m.id], a, true) },
     { label: 'Utiliser comme couverture', icon: I.cover, run: () => chooseCover(m, a) },
-    { label: m.ai ? 'Mentionner « Real »' : 'Mentionner « IA »', icon: I.selectI, run: () => { m.ai = !m.ai; save(); refreshAll(); if (V) updateViewerChrome(true); } }
   ];
   if (onSelect) list.push({ label: 'Sélectionner', icon: I.selectI, run: onSelect });
   list.push(null, { label: 'Supprimer', icon: I.trash, danger: true, run: () => deleteMedia(a, [m.id]) });
@@ -1094,7 +1092,7 @@ function updateViewerChrome(fromFilm) {
   const d = new Date(m.taken || m.added);
   const day = d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
   V.el.querySelector('.v-date b').textContent = day;
-  V.el.querySelector('.v-date small').textContent = d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) + (m.ai ? ' · IA' : '');
+  V.el.querySelector('.v-date small').textContent = d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
   const fav = V.el.querySelector('[data-act="fav"]');
   fav.innerHTML = m.fav ? I.heartOn : I.heart; fav.classList.toggle('faved', !!m.fav);
   const ctl = V.el.querySelector('.vctl');
@@ -1366,7 +1364,7 @@ const TI = {
   favs: '<svg viewBox="0 0 24 24"><path d="M12 20s-7.5-4.5-7.5-10A4.2 4.2 0 0 1 12 7.4a4.2 4.2 0 0 1 7.5 2.6c0 5.5-7.5 10-7.5 10z"/></svg>'
 };
 let activeTab = 'foryou';
-const TABS = { foryou: 'tabFeed', photos: 'tabPhotos', search: 'tabSearch' };
+const TABS = { foryou: 'tabFeed', photos: 'tabPhotos', search: 'tabSearch', lib: 'home' };
 const tabEl = t => document.getElementById(TABS[t]);
 const ownerOf = new Map();
 function buildOwners() {
@@ -1595,7 +1593,7 @@ function createFeed(root, opts) {
   return F;
 }
 
-const feedKind = () => db.settings.feedKind || 'all';
+const feedKind = () => 'all';
 function mediaIds(type) {
   buildOwners();
   const k = feedKind();
@@ -1641,10 +1639,29 @@ function resumeTop() {
   if (t && t._feed) { t._feed.visible = true; t._feed.resume(); }
 }
 
-function showTab(name) {
+/* Bouton caché : appui long sur « Réglages » → ancienne interface ; appui long sur le titre « Secret » → retour à l'interface TikTok */
+function setUi(mode) {
+  db.settings.ui = mode; save();
+  $('#app').classList.toggle('classic', mode === 'classic');
+  Vault.setLauncherIcon({ classic: mode === 'classic' }).catch(() => {});
+  navigator.vibrate && navigator.vibrate(18);
+  if (mode === 'classic') { homeKey = ''; showTab('lib', true); }
+  else showTab('foryou', true);
+}
+function holdToTrigger(el, fn, ms = 700) {
+  let t = 0, fired = false;
+  el.addEventListener('pointerdown', () => { fired = false; clearTimeout(t); t = setTimeout(() => { fired = true; fn(); }, ms); });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => el.addEventListener(ev, () => clearTimeout(t)));
+  el.addEventListener('click', e => { if (fired) { e.stopImmediatePropagation(); e.preventDefault(); fired = false; } }, true);
+  el.addEventListener('contextmenu', e => e.preventDefault());
+}
+holdToTrigger($('#settingsBtn'), () => setUi('classic'));
+holdToTrigger($('#home .home-head h1'), () => setUi('tiktok'));
+
+function showTab(name, force) {
   if (name === 'add') { quickImport(); return; }
   if (name === 'settings') return;
-  if (stack.length) return;
+  if (stack.length && !force) return;
   const reselect = name === activeTab;
   Object.keys(TABS).forEach(t => {
     const el = tabEl(t), on = t === name;
@@ -1724,7 +1741,7 @@ function openProfile(a) {
     el.querySelectorAll('[data-pt]').forEach((b, i) => { b.classList.toggle('on', b.dataset.pt === tab); if (b.dataset.pt === tab) el.querySelector('.p-ind').style.transform = `translateX(${i * 100}%)`; });
     list = tab === 'v' ? vids : tab === 'p' ? pics : favs;
     grid.innerHTML = list.length ? list.map((m, i) => `<button class="pc" data-i="${i}">${m.thumb ? `<img src="${fileSrc(m.thumb)}" loading="lazy" decoding="async" alt="" draggable="false">` : ''}
-      ${m.type === 'video' ? `<span class="pc-d">${TI.play}${fmtDur(m.duration)}</span>` : ''}${m.ai ? '<span class="aib">IA</span>' : ''}${m.fav && tab !== 'f' ? `<span class="pc-f">${I.heartOn}</span>` : ''}<span class="check">${I.check}</span></button>`).join('')
+      ${m.type === 'video' ? `<span class="pc-d">${TI.play}${fmtDur(m.duration)}</span>` : ''}${m.fav && tab !== 'f' ? `<span class="pc-f">${I.heartOn}</span>` : ''}<span class="check">${I.check}</span></button>`).join('')
       : `<div class="empty" style="grid-column:1/-1">${tab === 'v' ? TI.vids : tab === 'p' ? TI.pics : TI.favs}<b>${tab === 'v' ? 'Aucune vidéo' : tab === 'p' ? 'Aucune photo' : 'Aucun favori'}</b>${tab === 'f' ? 'Touchez deux fois une vidéo ou une photo pour l’aimer.' : 'Touchez + pour importer.'}</div>`;
     el._sel && el._sel.paint();
   };
@@ -1753,7 +1770,6 @@ function makeSelectable({ el, grid, sc, getItems, album: a }) {
     <button class="tb-btn" data-sa="s-zip" aria-label="Exporter en ZIP">${I.zip}</button>
     <button class="tb-btn" data-sa="s-move" aria-label="Déplacer">${I.move}</button>
     <button class="tb-btn" data-sa="s-add" aria-label="Ajouter à un album">${I.addTo}</button>
-    <button class="tb-btn tb-ai" data-sa="s-ai" aria-label="Mention IA">IA</button>
     <button class="tb-btn" data-sa="s-cover" aria-label="Couverture">${I.cover}</button>
     <button class="tb-btn danger" data-sa="s-del" aria-label="Supprimer">${I.trash}</button></div>`);
   const bar = nav.querySelector('.sel-bar'), tools = el.querySelector('.sel-tools');
@@ -2009,9 +2025,12 @@ document.addEventListener('visibilitychange', () => {
 
 /* ================= Réglages ================= */
 $('#lockNow').addEventListener('click', () => lock(false, true));
+$('#lockNow2').addEventListener('click', () => lock(false, true));
+$('#settingsBtn2').addEventListener('click', () => $('#settingsBtn').click());
 $('#settingsBtn').addEventListener('click', async () => {
   const opts = [];
   if (bioOK) opts.push({ label: 'Déverrouillage par empreinte', toggle: v => { db.settings.bio = v; save(); }, on: db.settings.bio });
+  if (db.settings.ui === 'classic') opts.push({ label: 'Aperçu des albums sur les catégories', toggle: v => { db.settings.stack = v; save(); homeKey = ''; renderHome(); }, on: db.settings.stack !== false });
   opts.push({ label: 'Lecture en boucle des vidéos', toggle: v => { db.settings.loop = v; save(); }, on: db.settings.loop });
   opts.push({ label: 'Modifier le code' });
   let ver = '';
@@ -2026,7 +2045,8 @@ $('#settingsBtn').addEventListener('click', async () => {
   renderHome();
   syncFeedTop();
   $('#app').classList.toggle('clean', !!db.settings.clean);
-  showTab('foryou');
+  $('#app').classList.toggle('classic', db.settings.ui === 'classic');
+  showTab(db.settings.ui === 'classic' ? 'lib' : 'foryou');
   await sleep(1150);
   const sp = $('#splash'); sp.classList.add('out'); setTimeout(() => sp.remove(), 400);
   lock(true);

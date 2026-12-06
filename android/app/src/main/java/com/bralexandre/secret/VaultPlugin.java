@@ -117,6 +117,24 @@ public class VaultPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void setLauncherIcon(PluginCall call) {
+        boolean classic = Boolean.TRUE.equals(call.getBoolean("classic", false));
+        try {
+            android.content.pm.PackageManager pm = getContext().getPackageManager();
+            String pkg = getContext().getPackageName();
+            android.content.ComponentName main = new android.content.ComponentName(pkg, pkg + ".LauncherMain");
+            android.content.ComponentName old = new android.content.ComponentName(pkg, pkg + ".LauncherClassic");
+            int on = android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED;
+            int off = android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED;
+            pm.setComponentEnabledSetting(classic ? old : main, on, android.content.pm.PackageManager.DONT_KILL_APP);
+            pm.setComponentEnabledSetting(classic ? main : old, off, android.content.pm.PackageManager.DONT_KILL_APP);
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("Icône non modifiée", e);
+        }
+    }
+
+    @PluginMethod
     public void appInfo(PluginCall call) {
         JSObject o = new JSObject();
         try {

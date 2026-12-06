@@ -11,7 +11,8 @@
 <body>
 
 <!-- Écran de verrouillage -->
-<div id="splash" class="splash"><div class="sp-logo"><i class="sp-c"></i><i class="sp-m"></i><i class="sp-w"></i></div></div>
+<div id="splash" class="splash">
+  <script>try{var d=JSON.parse(localStorage.getItem("secret.db.v1"));if(d&&d.settings&&d.settings.ui==="classic")document.currentScript.parentNode.classList.add("classic");}catch(e){}</script><div class="sp-logo"><i class="sp-c"></i><i class="sp-m"></i><i class="sp-w"></i></div></div>
 
 <section id="lock" class="lock">
   <div class="lock-glow"></div>
@@ -44,11 +45,11 @@
 <main id="app" class="app hidden">
   <section class="screen tab feedtab" id="tabFeed">
     <div class="feed" id="feedV"></div>
-    <div class="ftop"><button data-fk="real">Real</button><button data-fk="all">Pour toi</button><button data-fk="ai">IA</button></div>
+    <div class="ftop"><button data-fk="all" class="on">Pour toi</button></div>
   </section>
   <section class="screen tab feedtab off" id="tabPhotos">
     <div class="feed" id="feedP"></div>
-    <div class="ftop"><button data-fk="real">Real</button><button data-fk="all">Photos</button><button data-fk="ai">IA</button></div>
+    <div class="ftop"><button data-fk="all" class="on">Photos</button></div>
   </section>
   <section class="screen tab off" id="tabSearch">
     <div class="scroller">
@@ -65,6 +66,10 @@
   <section class="screen tab off" id="home">
     <header class="home-head">
       <div><h1>Secret</h1><p class="home-sub" id="homeSub"></p></div>
+      <div class="head-actions">
+        <button class="icon-btn glass" id="lockNow2" aria-label="Verrouiller"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="3"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></button>
+        <button class="icon-btn glass" id="settingsBtn2" aria-label="Réglages"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg></button>
+      </div>
 
     </header>
     <div class="cats" id="cats"></div>

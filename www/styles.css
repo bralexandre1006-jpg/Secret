@@ -579,3 +579,13 @@ video.vfade.ready { opacity: 1; }
 .fbtn svg { width: 30px; height: 30px; }
 .fbtn-sm svg { width: 24px; height: 24px; }
 .finfo b { font-size: 15px; }
+
+/* Ancienne interface (bouton caché) */
+.app.classic .tabbar { display: none; }
+.app.classic .screen.tab { bottom: 0; }
+.app.classic #home .cats { padding-bottom: calc(var(--sab) + 14px); }
+#home .home-head h1 { -webkit-touch-callout: none; }
+
+/* Lancement en ancienne interface : ancien logo (photos + cadenas) */
+.splash.classic .sp-logo { width: 104px; height: 110px; }
+.splash.classic .sp-logo i { -webkit-mask-image: url(logo-classic.png); mask-image: url(logo-classic.png); }
