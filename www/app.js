@@ -216,13 +216,28 @@ function dialog({ title, msg, value, input, ok = 'OK', danger }) {
 
 /* ================= Rendu des couvertures ================= */
 let phN = 0;
-function coverHTML(m, full) {
+/* Cadrage des couvertures : position, zoom et, pour une vidéo, extrait en boucle façon GIF */
+const GIF_LEN = 3;
+const posOf = (target, m) => (target && m && target.cover === m.id && target.coverPos) || null;
+function frameAttr(p) {
+  if (!p) return '';
+  return ` style="object-position:${p.x}% ${p.y}%;transform:scale(${p.z});transform-origin:${p.x}% ${p.y}%"` + (p.t != null ? ` data-t0="${p.t}" data-len="${GIF_LEN}"` : '');
+}
+document.addEventListener('loadedmetadata', e => { const v = e.target; if (v instanceof HTMLVideoElement && v.dataset.t0) v.currentTime = +v.dataset.t0; }, true);
+document.addEventListener('timeupdate', e => {
+  const v = e.target; if (!(v instanceof HTMLVideoElement) || !v.dataset.t0) return;
+  const t0 = +v.dataset.t0, len = +v.dataset.len || GIF_LEN;
+  if (v.currentTime > t0 + len || v.currentTime < t0 - .3) v.currentTime = t0;
+}, true);
+
+function coverHTML(m, full, target) {
   if (!m) return `<div class="cover-empty ph-${phN++ % 4}">${I.photos}</div>`;
+  const fa = frameAttr(posOf(target, m));
   if (m.type === 'video' && full) {
-    return `${m.thumb ? `<img class="cover-media" src="${fileSrc(m.thumb)}" decoding="async" alt="">` : ''}<video class="cover-media vfade" src="${fileSrc(m.path)}" muted loop autoplay playsinline preload="auto"></video>`;
+    return `${m.thumb ? `<img class="cover-media" src="${fileSrc(m.thumb)}" decoding="async" alt=""${fa}>` : ''}<video class="cover-media vfade" src="${fileSrc(m.path)}" muted loop autoplay playsinline preload="auto"${fa}></video>`;
   }
   const s = full && m.type === 'image' ? (m.preview || m.path) : (m.thumb || (m.type === 'image' ? m.path : ''));
-  return s ? `<img class="cover-media" src="${fileSrc(s)}" decoding="async" alt="">` : `<div class="cover-empty ph-${phN++ % 4}">${I.photos}</div>`;
+  return s ? `<img class="cover-media" src="${fileSrc(s)}" decoding="async" alt=""${fa}>` : `<div class="cover-empty ph-${phN++ % 4}">${I.photos}</div>`;
 }
 const plural = (n, one, many) => `${n} ${n > 1 ? many : one}`;
 function countLabel(items) {
@@ -238,12 +253,12 @@ function renderHome() {
   if (db.settings.ui !== 'classic') return;
   phN = 0;
   const box = $('#cats');
-  const key = (db.settings.stack === false ? 'n' : 's') + db.cats.map(c => [c.name, c.cover, catAlbums(c).map(a => a.id + ':' + a.items.length + ':' + (albumCover(a) || {}).id).join(','), (catCover(c) || {}).id].join('|')).join('/');
+  const key = (db.settings.stack === false ? 'n' : 's') + db.cats.map(c => [c.name, c.cover, JSON.stringify(c.coverPos || ''), catAlbums(c).map(a => a.id + ':' + a.items.length + ':' + (albumCover(a) || {}).id).join(','), (catCover(c) || {}).id].join('|')).join('/');
   if (key === homeKey) return;
   homeKey = key;
   box.innerHTML = db.cats.map((c, i) => {
     const n = catAlbums(c).length;
-    return `<div class="cat pressable" data-i="${i}">${coverHTML(catCover(c), true)}<div class="shade"></div>
+    return `<div class="cat pressable" data-i="${i}">${coverHTML(catCover(c), true, c)}<div class="shade"></div>
       <button class="icon-btn glass more" data-more="${i}" aria-label="Options">${I.more}</button>
       <div class="label">${stackHTML(c)}<h2>${esc(c.name)}</h2><p>${n ? `${plural(n, 'album', 'albums')} · ${plural(catAlbums(c).reduce((t, a) => t + a.items.length, 0), 'élément', 'éléments')}` : 'Aucun album'}</p></div>
       <span class="icon-btn glass go">${I.chev}</span></div>`;
@@ -272,9 +287,11 @@ async function pickCover(target) {
     const r = await Vault.pickMedia({ multiple: false });
     const m = r.items && r.items[0]; if (!m) return;
     db.media[m.id] = m;
-    const old = target.cover; target.cover = m.id;
+    const old = target.cover; target.cover = m.id; target.coverPos = null;
     if (old) gc([old]);
-    save(); refreshAll(); toast('Couverture mise à jour');
+    save(); refreshAll();
+    endExternal();
+    await editCover(target, m);
   } catch (e) { toast('Import impossible'); } finally { endExternal(); }
 }
 
@@ -287,6 +304,7 @@ function catActions(c) {
     { label: 'Renommer', icon: I.pencil, run: () => rename(c, 'Renommer la catégorie') },
     { label: 'Couverture depuis le téléphone', icon: I.phone, run: () => pickCover(c) }
   ];
+  if (c.cover && db.media[c.cover]) list.push({ label: 'Ajuster la couverture', icon: I.cover, run: () => editCover(c, db.media[c.cover]) });
   if (c.cover) list.push({ label: 'Couverture automatique', icon: I.auto, run: () => { const old = c.cover; c.cover = null; gc([old]); save(); refreshAll(); } });
   list.push(
     { label: 'Importer un ZIP', icon: I.zip, run: () => importZip(c, null) },
@@ -354,7 +372,7 @@ function openCategory(c) {
     el.querySelector('.big-title').textContent = c.name;
     el.querySelector('.sub').textContent = plural(list.length, 'album', 'albums');
     el.querySelector('.albums').innerHTML = list.length ? list.map(a => `<button class="album" data-id="${a.id}">
-        <div class="thumb">${coverHTML(albumCover(a), !!a.cover && (db.media[a.cover] || {}).type === 'video')}</div>
+        <div class="thumb">${coverHTML(albumCover(a), !!a.cover && (db.media[a.cover] || {}).type === 'video', a)}</div>
         <p class="name">${esc(a.name)}</p><p class="count">${a.items.length}</p></button>`).join('')
       : `<div class="empty" style="grid-column:1/-1">${I.album}<b>Aucun album</b>Touchez + pour créer votre premier album.</div>`;
   };
@@ -383,8 +401,10 @@ function openCategory(c) {
 function albumActions(a, fromAlbum) {
   const list = [
     { label: 'Renommer', icon: I.pencil, run: () => rename(a, "Renommer l'album") },
+    { label: a.hidden ? 'Afficher dans les suggestions' : 'Masquer des suggestions', icon: I.selectI, run: () => { a.hidden = !a.hidden; save(); refreshAll(); } },
     { label: 'Couverture depuis le téléphone', icon: I.phone, run: () => pickCover(a) }
   ];
+  if (a.cover && db.media[a.cover]) list.push({ label: 'Ajuster la couverture', icon: I.cover, run: () => editCover(a, db.media[a.cover]) });
   if (a.cover) list.push({ label: 'Couverture automatique', icon: I.auto, run: () => { const old = a.cover; a.cover = null; gc([old]); save(); refreshAll(); } });
   db.cats.filter(c => c.id !== a.cat).forEach(c => list.push({
     label: `Déplacer vers « ${c.name} »`, icon: I.move, run: () => {
@@ -755,9 +775,77 @@ async function chooseCover(m, a) {
   const i = await sheet({ title: 'Utiliser comme couverture', opts: [{ label: `Couverture de l'album « ${a.name} »` }, { label: `Couverture de « ${c ? c.name : 'la catégorie'} »` }] });
   if (i == null) return;
   const target = i === 0 ? a : c; if (!target) return;
-  const old = target.cover; target.cover = m.id;
+  const old = target.cover; target.cover = m.id; target.coverPos = null;
   if (old && old !== m.id) gc([old]);
-  save(); refreshAll(); toast('Couverture mise à jour');
+  save(); refreshAll();
+  await editCover(target, m);
+}
+
+/* Éditeur de couverture : glisser pour placer, pincer/curseur pour zoomer, extrait vidéo en boucle */
+function editCover(target, m) {
+  return new Promise(res => {
+    if (!target || !m) { res(false); return; }
+    const p = Object.assign({ x: 50, y: 50, z: 1 }, posOf(target, m) || {});
+    if (m.type === 'video' && p.t == null) p.t = 0;
+    const isV = m.type === 'video';
+    const src = fileSrc(isV ? m.path : (m.preview || m.path));
+    const el = h(`<div class="cedit">
+      <div class="ce-top"><button class="pill glass" data-ce="cancel">Annuler</button><b>Ajuster la couverture</b><button class="pill ce-ok" data-ce="ok">OK</button></div>
+      <div class="ce-stage">${isV ? `<video class="ce-m" src="${src}" muted loop playsinline autoplay preload="auto"></video>` : `<img class="ce-m" src="${src}" alt="" draggable="false">`}<i class="ce-ring"></i></div>
+      <p class="ce-hint">Glissez pour placer · pincez pour zoomer</p>
+      <label class="ce-row"><span>Zoom</span><input type="range" class="ce-z" min="1" max="4" step="0.01" value="${p.z}"></label>
+      ${isV ? `<label class="ce-row"><span>Extrait (GIF ${GIF_LEN} s)</span><input type="range" class="ce-t" min="0" max="0" step="0.1" value="${p.t}"></label>` : ''}
+    </div>`);
+    $('#layer').appendChild(el);
+    const stage = el.querySelector('.ce-stage'), media = el.querySelector('.ce-m'), zIn = el.querySelector('.ce-z'), tIn = el.querySelector('.ce-t');
+    const apply = () => {
+      media.style.objectPosition = `${p.x}% ${p.y}%`;
+      media.style.transformOrigin = `${p.x}% ${p.y}%`;
+      media.style.transform = `scale(${p.z})`;
+      if (isV) { media.dataset.t0 = p.t; media.dataset.len = GIF_LEN; }
+    };
+    apply();
+    requestAnimationFrame(() => el.classList.add('show'));
+    if (isV) media.addEventListener('loadedmetadata', () => { tIn.max = Math.max(0, (media.duration || 0) - GIF_LEN).toFixed(1); tIn.value = p.t; media.currentTime = p.t; });
+    // Glisser / pincer
+    const P = new Map(); let g = null;
+    const overflow = () => {
+      const W = stage.clientWidth, nw = media.naturalWidth || media.videoWidth || W, nh = media.naturalHeight || media.videoHeight || W;
+      const k = Math.max(W / nw, W / nh);
+      return { ox: Math.max(1, nw * k - W) + W * (p.z - 1), oy: Math.max(1, nh * k - W) + W * (p.z - 1) };
+    };
+    stage.addEventListener('pointerdown', e => {
+      stage.setPointerCapture(e.pointerId); P.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      const pts = [...P.values()];
+      g = pts.length === 2 ? { d: Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y), z: p.z } : { x: e.clientX, y: e.clientY, px: p.x, py: p.y };
+    });
+    stage.addEventListener('pointermove', e => {
+      if (!P.has(e.pointerId) || !g) return;
+      P.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      const pts = [...P.values()];
+      if (pts.length === 2 && g.d) { p.z = clamp(g.z * Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) / g.d, 1, 4); zIn.value = p.z; }
+      else if (pts.length === 1 && g.px != null) {
+        const o = overflow();
+        p.x = clamp(g.px - (e.clientX - g.x) / o.ox * 100, 0, 100);
+        p.y = clamp(g.py - (e.clientY - g.y) / o.oy * 100, 0, 100);
+      }
+      apply();
+    });
+    const up = e => { P.delete(e.pointerId); const pts = [...P.values()]; g = pts.length === 1 ? { x: pts[0].x, y: pts[0].y, px: p.x, py: p.y } : null; };
+    stage.addEventListener('pointerup', up); stage.addEventListener('pointercancel', up);
+    zIn.addEventListener('input', () => { p.z = +zIn.value; apply(); });
+    if (tIn) tIn.addEventListener('input', () => { p.t = +tIn.value; apply(); media.currentTime = p.t; media.play().catch(() => {}); });
+    let done = false, ok = false;
+    const close = () => {
+      if (done) return; done = true;
+      if (ok) { target.coverPos = { x: +p.x.toFixed(1), y: +p.y.toFixed(1), z: +p.z.toFixed(2), ...(isV ? { t: +p.t.toFixed(1) } : {}) }; save(); homeKey = ''; refreshAll(); }
+      el.classList.remove('show');
+      setTimeout(() => { if (isV) { media.pause(); media.removeAttribute('src'); media.load(); } el.remove(); }, 300);
+      res(ok);
+    };
+    openLayer(close);
+    el.addEventListener('click', e => { const b = e.target.closest('[data-ce]'); if (!b) return; ok = b.dataset.ce === 'ok'; dismissLayer(close); });
+  });
 }
 
 function mediaActions(m, a, onSelect) {
@@ -1373,10 +1461,20 @@ function buildOwners() {
 }
 const shuffle = arr => { for (let i = arr.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [arr[i], arr[j]] = [arr[j], arr[i]]; } return arr; };
 const kindOk = (m, k) => k === 'all' || (k === 'ai' ? !!m.ai : !m.ai);
-function avatarHTML(a, cls = '') {
+// Bulle de profil : une couverture vidéo s'anime en boucle (façon GIF) ; play = 'auto' | 'io' (lecture quand visible) | false
+function avatarHTML(a, cls = '', play = 'auto') {
   const m = a && albumCover(a);
-  return m && m.thumb ? `<span class="av ${cls}"><img src="${fileSrc(m.thumb)}" alt="" draggable="false"></span>`
-    : `<span class="av av-l ${cls}">${esc(((a && a.name) || '?').slice(0, 1).toUpperCase())}</span>`;
+  if (!m || (!m.thumb && m.type !== 'image' && !play)) return `<span class="av av-l ${cls}">${esc(((a && a.name) || '?').slice(0, 1).toUpperCase())}</span>`;
+  const fa = frameAttr(posOf(a, m));
+  const img = m.thumb || m.type === 'image' ? `<img src="${fileSrc(m.thumb || m.preview || m.path)}" alt="" draggable="false"${fa}>` : '';
+  const vid = m.type === 'video' && play ? `<video class="vfade" src="${fileSrc(m.path)}" muted loop playsinline preload="metadata"${play === 'auto' ? ' autoplay' : ''}${fa}></video>` : '';
+  return `<span class="av ${cls}">${img}${vid}</span>`;
+}
+let avIO = null;
+function watchAvatars(root) {
+  if (avIO) avIO.disconnect();
+  avIO = new IntersectionObserver(es => es.forEach(e => { const v = e.target; if (e.isIntersecting && canPlayNow() && activeTab === 'search') v.play().catch(() => {}); else v.pause(); }), { threshold: .1 });
+  root.querySelectorAll('.av video').forEach(v => avIO.observe(v));
 }
 const fmtCount = n => n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1).replace('.', ',') + 'k' : String(n);
 
@@ -1403,7 +1501,7 @@ function createFeed(root, opts) {
       : `<img class="fphoto" src="${fileSrc(m.preview || m.path)}" decoding="async" alt="" draggable="false">`;
     el.innerHTML = `<div class="fm">${media}</div><div class="fshade"></div>
       <div class="fside">
-        <button class="f-av" data-act="profile">${avatarHTML(a)}</button>
+        <button class="f-av" data-act="profile">${avatarHTML(a, '', false)}</button>
         <button class="fbtn" data-act="save" aria-label="Enregistrer">${TI.dl}</button>
         <button class="fbtn" data-act="more" aria-label="Plus">${TI.more}</button>
         <button class="fbtn fbtn-sm" data-act="full" aria-label="Plein écran">${TI.full}</button>
@@ -1678,7 +1776,7 @@ function showTab(name, force) {
     else if (f.dirty || !f.order) f.refresh(!f.order);
     else f.resume();
   }
-  if (name === 'search') renderSearch();
+  if (name === 'search') renderSearch(); else document.querySelectorAll('#sList video').forEach(v => v.pause());
   if (name === 'lib') { renderHome(); document.querySelectorAll('#home video.cover-media').forEach(v => v.play().catch(() => {})); }
 }
 $('#tabbar').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) showTab(b.dataset.tab); });
@@ -1700,15 +1798,26 @@ const norm = t => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLow
 function renderSearch() {
   buildOwners();
   const q = norm($('#sInput').value.trim());
-  const list = Object.values(db.albums).filter(a => !q || norm(a.name).includes(q))
+  $('#sEye').classList.toggle('on', showHidden);
+  const list = Object.values(db.albums).filter(a => (showHidden || !a.hidden) && (!q || norm(a.name).includes(q)))
     .sort((x, y) => q ? norm(x.name).indexOf(q) - norm(y.name).indexOf(q) || y.items.length - x.items.length : y.items.length - x.items.length);
   $('#sLabel').textContent = q ? (list.length ? 'Résultats' : 'Aucun résultat') : 'Suggestions';
   $('#sList').innerHTML = list.map(a => {
     const its = albumItems(a), nv = its.filter(m => m.type === 'video').length, np = its.length - nv, c = catOf(a);
-    return `<button class="s-row" data-id="${a.id}">${avatarHTML(a)}<span class="s-txt"><b>${esc(a.name)}</b><small>@${esc(a.name.toLowerCase().replace(/\s+/g, ''))}</small><small>${fmtCount(nv)} vidéos · ${fmtCount(np)} photos</small></span></button>`;
+    return `<button class="s-row${a.hidden ? ' is-hidden' : ''}" data-id="${a.id}">${avatarHTML(a, '', 'io')}<span class="s-txt"><b>${esc(a.name)}${a.hidden ? ' <em class="s-hid">masqué</em>' : ''}</b><small>@${esc(a.name.toLowerCase().replace(/\s+/g, ''))}</small><small>${fmtCount(nv)} vidéos · ${fmtCount(np)} photos</small></span></button>`;
   }).join('') || (q ? '' : `<div class="empty">${I.album}<b>Aucun album</b>Touchez + pour créer un album et importer.</div>`);
+  watchAvatars($('#sList'));
 }
 $('#sInput').addEventListener('input', renderSearch);
+// Albums masqués des suggestions (ils restent dans Pour toi / Photos) ; l'œil les montre
+let showHidden = false;
+$('#sEye').addEventListener('click', () => { showHidden = !showHidden; renderSearch(); });
+const toggleHidden = a => { a.hidden = !a.hidden; save(); renderSearch(); };
+longPress($('#sList'), '.s-row', row => {
+  const a = db.albums[row.dataset.id]; if (!a) return;
+  navigator.vibrate && navigator.vibrate(12);
+  runSheet(a.name, [{ label: a.hidden ? 'Afficher dans les suggestions' : 'Masquer des suggestions', icon: I.selectI, run: () => toggleHidden(a) }]);
+});
 $('#sList').addEventListener('click', e => { const r = e.target.closest('[data-id]'); if (r) { $('#sInput').blur(); openProfile(db.albums[r.dataset.id]); } });
 
 /* Profil d'album façon TikTok */

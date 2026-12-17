@@ -589,3 +589,28 @@ video.vfade.ready { opacity: 1; }
 /* Lancement en ancienne interface : ancien logo (photos + cadenas) */
 .splash.classic .sp-logo { width: 104px; height: 110px; }
 .splash.classic .sp-logo i { -webkit-mask-image: url(logo-classic.png); mask-image: url(logo-classic.png); }
+
+/* Bulles de profil animées (couverture vidéo en boucle) */
+.av { position: relative; }
+.av img, .av video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+.av video { z-index: 1; }
+
+/* Éditeur de couverture */
+.cedit { position: absolute; inset: 0; z-index: 5; pointer-events: auto; background: #000; display: flex; flex-direction: column; align-items: center; padding: calc(var(--sat) + 10px) 20px calc(var(--sab) + 24px); opacity: 0; transform: translateY(24px); transition: opacity .25s, transform .35s var(--ease); }
+.cedit.show { opacity: 1; transform: none; }
+.ce-top { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 28px; }
+.ce-top b { font-size: 16px; font-weight: 750; text-align: center; }
+.ce-ok { background: #fff; color: #000; }
+.ce-stage { position: relative; width: min(100%, 360px); aspect-ratio: 1; border-radius: 22px; overflow: hidden; background: #111; touch-action: none; }
+.ce-m { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+.ce-ring { position: absolute; inset: 0; border-radius: 50%; box-shadow: 0 0 0 999px rgba(0,0,0,.5); outline: 2px solid rgba(255,255,255,.9); outline-offset: -2px; pointer-events: none; }
+.ce-hint { margin: 14px 0 18px; color: var(--fg2); font-size: 14px; font-weight: 600; }
+.ce-row { width: min(100%, 360px); display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px; font-size: 14px; font-weight: 700; color: var(--fg2); }
+.ce-row input { width: 100%; accent-color: #fff; }
+
+/* Albums masqués des suggestions */
+.s-icon svg { width: 22px; height: 22px; fill: none; stroke: #fff; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+#sEye.on { background: #fff; }
+#sEye.on svg { stroke: #000; }
+.s-row.is-hidden { opacity: .55; }
+.s-hid { font-style: normal; font-size: 11px; font-weight: 750; color: var(--fg2); padding: 1px 6px; margin-left: 6px; border-radius: 6px; background: #2c2c2e; vertical-align: 2px; }
