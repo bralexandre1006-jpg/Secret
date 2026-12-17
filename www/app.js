@@ -1831,12 +1831,14 @@ function renderSearch() {
   buildOwners();
   const q = norm($('#sInput').value.trim());
   $('#sEye').classList.toggle('on', showHidden);
-  const list = Object.values(db.albums).filter(a => (showHidden || !a.hidden) && (!q || norm(a.name).includes(q)))
+  const sc = db.settings.searchCat || 'all';
+  document.querySelectorAll('#sChips [data-sc]').forEach(b => b.classList.toggle('on', b.dataset.sc === sc));
+  const list = Object.values(db.albums).filter(a => (showHidden ? !!a.hidden : !a.hidden) && (sc === 'all' || a.kind === sc) && (!q || norm(a.name).includes(q)))
     .sort((x, y) => q ? norm(x.name).indexOf(q) - norm(y.name).indexOf(q) || y.items.length - x.items.length : y.items.length - x.items.length);
-  $('#sLabel').textContent = q ? (list.length ? 'Résultats' : 'Aucun résultat') : 'Suggestions';
+  $('#sLabel').textContent = showHidden ? (list.length ? 'Albums masqués' : 'Aucun album masqué') : q ? (list.length ? 'Résultats' : 'Aucun résultat') : 'Suggestions';
   $('#sList').innerHTML = list.map(a => {
     const its = albumItems(a), nv = its.filter(m => m.type === 'video').length, np = its.length - nv, c = catOf(a);
-    return `<button class="s-row${a.hidden ? ' is-hidden' : ''}" data-id="${a.id}">${avatarHTML(a, '', 'io')}<span class="s-txt"><b>${esc(a.name)}${a.hidden ? ' <em class="s-hid">masqué</em>' : ''}</b><small>@${esc(a.name.toLowerCase().replace(/\s+/g, ''))}</small><small>${fmtCount(nv)} vidéos · ${fmtCount(np)} photos</small></span><span class="s-kind${a.kind ? ' ' + a.kind : ' unset'}" data-kp="${a.id}">${a.kind ? KINDS[a.kind] : 'Influ / IRL ?'}</span></button>`;
+    return `<button class="s-row" data-id="${a.id}">${avatarHTML(a, '', 'io')}<span class="s-txt"><b>${esc(a.name)}</b><small>@${esc(a.name.toLowerCase().replace(/\s+/g, ''))}</small><small>${fmtCount(nv)} vidéos · ${fmtCount(np)} photos</small></span></button>`;
   }).join('') || (q ? '' : `<div class="empty">${I.album}<b>Aucun album</b>Touchez + pour créer un album et importer.</div>`);
   watchAvatars($('#sList'));
 }
@@ -1844,11 +1846,15 @@ $('#sInput').addEventListener('input', renderSearch);
 // Albums masqués des suggestions (ils restent dans Pour toi / Photos) ; l'œil les montre
 let showHidden = false;
 $('#sEye').addEventListener('click', () => { showHidden = !showHidden; renderSearch(); });
+$('#sChips').addEventListener('click', e => { const b = e.target.closest('[data-sc]'); if (!b) return; db.settings.searchCat = b.dataset.sc; save(); renderSearch(); });
 const toggleHidden = a => { a.hidden = !a.hidden; save(); renderSearch(); };
 longPress($('#sList'), '.s-row', row => {
   const a = db.albums[row.dataset.id]; if (!a) return;
   navigator.vibrate && navigator.vibrate(12);
-  runSheet(a.name, [{ label: a.hidden ? 'Afficher dans les suggestions' : 'Masquer des suggestions', icon: I.selectI, run: () => toggleHidden(a) }]);
+  runSheet(a.name, [
+    ...Object.entries(KINDS).map(([k, l]) => ({ label: (a.kind === k ? '✓  ' : '') + l, icon: I.selectI, run: () => { a.kind = k; save(); refreshAll(); } })),
+    { label: a.hidden ? 'Afficher dans les suggestions' : 'Masquer des suggestions', icon: I.selectI, run: () => toggleHidden(a) }
+  ]);
 });
 $('#sList').addEventListener('click', e => { const k = e.target.closest('[data-kp]'); if (k) { e.stopPropagation(); pickKind(db.albums[k.dataset.kp]); return; } const r = e.target.closest('[data-id]'); if (r) { $('#sInput').blur(); openProfile(db.albums[r.dataset.id]); } });
 
