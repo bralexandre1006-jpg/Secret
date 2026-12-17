@@ -1661,10 +1661,24 @@ function createFeed(root, opts) {
   });
   root.addEventListener('play', e => { const f = e.target.closest('.fi'); f && f.classList.remove('paused'); }, true);
   root.addEventListener('pause', e => { const f = e.target.closest('.fi'); f && f.classList.add('paused'); }, true);
+  // Barre fluide : une seule transition CSS linéaire jusqu'à la fin (aucun calcul par image), resynchronisée aux événements
+  const syncBar = v => {
+    const item = v.closest('.fi'); if (!item || item.classList.contains('scrub') || !v.duration) return;
+    const bar = item.querySelector('.fprog i'), knob = item.querySelector('.fprog s'); if (!bar) return;
+    const p = v.currentTime / v.duration;
+    bar.style.transition = knob.style.transition = 'none';
+    bar.style.transform = `scaleX(${p})`; knob.style.transform = `translateX(${p * 100}%)`;
+    if (v.paused || v.ended) return;
+    void bar.offsetWidth;
+    const rest = (v.duration - v.currentTime) / (v.playbackRate || 1);
+    bar.style.transition = knob.style.transition = `transform ${rest}s linear`;
+    bar.style.transform = 'scaleX(1)'; knob.style.transform = 'translateX(100%)';
+  };
+  ['playing', 'pause', 'seeked', 'ratechange', 'loadedmetadata'].forEach(ev => root.addEventListener(ev, e => { if (e.target instanceof HTMLVideoElement) syncBar(e.target); }, true));
   root.addEventListener('timeupdate', e => {
-    const v = e.target, item = v.closest('.fi'); if (!item || item.classList.contains('scrub')) return;
-    const bar = item.querySelector('.fprog i'), knob = item.querySelector('.fprog s');
-    if (bar && v.duration) { const p = v.currentTime / v.duration; bar.style.transform = `scaleX(${p})`; knob.style.left = p * 100 + '%'; }
+    const v = e.target; if (!(v instanceof HTMLVideoElement)) return;
+    if (v.currentTime + .3 < (v._lt || 0)) syncBar(v);   // retour au début (lecture en boucle)
+    v._lt = v.currentTime;
   }, true);
 
   // Barre de progression utilisable : glisser pour avancer / revenir en arrière
@@ -1672,8 +1686,9 @@ function createFeed(root, opts) {
   const seekTo = x => {
     const r = scrub.pg.getBoundingClientRect(), p = clamp((x - r.left) / r.width, 0, 1);
     if (scrub.v.duration) scrub.v.currentTime = p * scrub.v.duration;
-    scrub.pg.querySelector('i').style.transform = `scaleX(${p})`;
-    scrub.pg.querySelector('s').style.left = p * 100 + '%';
+    const bi = scrub.pg.querySelector('i'), bs = scrub.pg.querySelector('s');
+    bi.style.transition = bs.style.transition = 'none';
+    bi.style.transform = `scaleX(${p})`; bs.style.transform = `translateX(${p * 100}%)`;
     scrub.item.querySelector('.ftime').innerHTML = `<b>${fmtDur(p * (scrub.v.duration || 0))}</b> / ${fmtDur(scrub.v.duration || 0)}`;
   };
   root.addEventListener('pointerdown', e => {
@@ -1689,7 +1704,7 @@ function createFeed(root, opts) {
     if (!scrub || e.pointerId !== scrub.id) return;
     const { v, item, was } = scrub; scrub = null; pinchEnd = performance.now();
     item.classList.remove('scrub'); host().classList.remove('scrubbing');
-    if (was) v.play().catch(() => {});
+    if (was) v.play().catch(() => {}); else syncBar(v);
   };
   root.addEventListener('pointerup', endScrub);
   root.addEventListener('pointercancel', endScrub);
