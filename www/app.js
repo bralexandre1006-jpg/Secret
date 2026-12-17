@@ -401,6 +401,7 @@ function openCategory(c) {
 function albumActions(a, fromAlbum) {
   const list = [
     { label: 'Renommer', icon: I.pencil, run: () => rename(a, "Renommer l'album") },
+    { label: `Type : ${a.kind ? KINDS[a.kind] : 'à définir'} (Influ / IRL)`, icon: I.selectI, run: () => pickKind(a) },
     { label: a.hidden ? 'Afficher dans les suggestions' : 'Masquer des suggestions', icon: I.selectI, run: () => { a.hidden = !a.hidden; save(); refreshAll(); } },
     { label: 'Couverture depuis le téléphone', icon: I.phone, run: () => pickCover(a) }
   ];
@@ -1545,10 +1546,14 @@ function createFeed(root, opts) {
     if (F.list.length) activate(start);
     F.dirty = false;
   };
-  F.refresh = (reshuffle) => {
+  F.refresh = (reshuffle, keepCur) => {
     if (!opts.source) return;
     const ids = opts.source();
-    if (reshuffle || !F.order) F.order = shuffle(ids.filter(id => !seenMedia.has(id)));
+    const curId = keepCur && F.current() && F.current().id;
+    if (reshuffle || !F.order) {
+      F.order = shuffle(ids.filter(id => !seenMedia.has(id) && id !== curId));
+      if (curId && ids.includes(curId)) F.order.unshift(curId);
+    }
     else {
       const set = new Set(ids), known = new Set(F.order);
       const fresh = shuffle(ids.filter(id => !known.has(id)));
@@ -1692,10 +1697,22 @@ function createFeed(root, opts) {
 }
 
 const feedKind = () => 'all';
+/* Types d'album : Influ / IRL (champ optionnel `kind` sur l'album) ; filtre des flux `db.settings.feedCat` */
+const KINDS = { influ: 'Influ', irl: 'IRL' };
+const feedCat = () => db.settings.feedCat || 'all';
 function mediaIds(type) {
   buildOwners();
-  const k = feedKind();
-  return [...ownerOf.keys()].filter(id => { const m = db.media[id]; return m.type === type && kindOk(m, k); });
+  const fc = feedCat();
+  return [...ownerOf.keys()].filter(id => {
+    const m = db.media[id]; if (m.type !== type) return false;
+    return fc === 'all' || (ownerOf.get(id) || {}).kind === fc;
+  });
+}
+async function pickKind(a) {
+  const keys = Object.keys(KINDS);
+  const i = await sheet({ title: `« ${a.name} » est…`, opts: keys.map(k => ({ label: (a.kind === k ? '✓  ' : '') + KINDS[k] })) });
+  if (i == null) return;
+  a.kind = keys[i]; save(); refreshAll();
 }
 const feeds = {
   foryou: createFeed($('#feedV'), { source: () => mediaIds('video'), empty: `${TI.vids}<b>Aucune vidéo</b>Touchez + pour importer vos vidéos.` }),
@@ -1707,13 +1724,28 @@ function markFeedsDirty() {
   stack.forEach(s => { if (s._feed) { s._feed.dirty = true; s._render && s._render(); } });
 }
 function syncFeedTop() {
-  document.querySelectorAll('.ftop [data-fk]').forEach(b => b.classList.toggle('on', b.dataset.fk === feedKind()));
+  document.querySelectorAll('.ftop .ft-title').forEach(b => { b.querySelector('span').textContent = feedCat() === 'all' ? b.dataset.base : KINDS[feedCat()]; });
 }
+// Menu déroulant du titre : Pour toi (tout) / Influ / IRL
 document.querySelectorAll('.ftop').forEach(t => t.addEventListener('click', e => {
-  const b = e.target.closest('[data-fk]'); if (!b) return;
-  db.settings.feedKind = b.dataset.fk; save(); syncFeedTop();
-  Object.values(feeds).forEach(f => { f.order = null; f.dirty = true; });
-  feeds[activeTab] && feeds[activeTab].refresh(true);
+  const b = e.target.closest('.ft-title'); if (!b) return;
+  const host = t.parentElement;
+  if (host.querySelector('.ft-menu')) return;
+  const opts = [['all', b.dataset.base], ...Object.entries(KINDS)];
+  const menu = h(`<div class="ft-menu glass">${opts.map(([k, l]) => `<button data-fc="${k}" class="${feedCat() === k ? 'on' : ''}"><span>${esc(l)}</span>${feedCat() === k ? I.check : ''}</button>`).join('')}</div>`);
+  const bd = h('<div class="ft-bd"></div>');
+  host.append(bd, menu);
+  requestAnimationFrame(() => menu.classList.add('show'));
+  let done = false;
+  const close = () => { if (done) return; done = true; menu.classList.remove('show'); setTimeout(() => { menu.remove(); bd.remove(); }, 220); };
+  openLayer(close);
+  bd.addEventListener('click', () => dismissLayer(close));
+  menu.addEventListener('click', ev => {
+    const o = ev.target.closest('[data-fc]'); if (!o) return;
+    const changed = o.dataset.fc !== feedCat();
+    db.settings.feedCat = o.dataset.fc; save(); syncFeedTop(); dismissLayer(close);
+    if (changed) { Object.values(feeds).forEach(f => { f.dirty = true; }); feeds[activeTab] && feeds[activeTab].refresh(true, true); }
+  });
 }));
 
 /* Plein écran : masque toute l'interface, la barre du bas et la barre d'état */
@@ -1804,7 +1836,7 @@ function renderSearch() {
   $('#sLabel').textContent = q ? (list.length ? 'Résultats' : 'Aucun résultat') : 'Suggestions';
   $('#sList').innerHTML = list.map(a => {
     const its = albumItems(a), nv = its.filter(m => m.type === 'video').length, np = its.length - nv, c = catOf(a);
-    return `<button class="s-row${a.hidden ? ' is-hidden' : ''}" data-id="${a.id}">${avatarHTML(a, '', 'io')}<span class="s-txt"><b>${esc(a.name)}${a.hidden ? ' <em class="s-hid">masqué</em>' : ''}</b><small>@${esc(a.name.toLowerCase().replace(/\s+/g, ''))}</small><small>${fmtCount(nv)} vidéos · ${fmtCount(np)} photos</small></span></button>`;
+    return `<button class="s-row${a.hidden ? ' is-hidden' : ''}" data-id="${a.id}">${avatarHTML(a, '', 'io')}<span class="s-txt"><b>${esc(a.name)}${a.hidden ? ' <em class="s-hid">masqué</em>' : ''}</b><small>@${esc(a.name.toLowerCase().replace(/\s+/g, ''))}</small><small>${fmtCount(nv)} vidéos · ${fmtCount(np)} photos</small></span><span class="s-kind${a.kind ? ' ' + a.kind : ' unset'}" data-kp="${a.id}">${a.kind ? KINDS[a.kind] : 'Influ / IRL ?'}</span></button>`;
   }).join('') || (q ? '' : `<div class="empty">${I.album}<b>Aucun album</b>Touchez + pour créer un album et importer.</div>`);
   watchAvatars($('#sList'));
 }
@@ -1818,7 +1850,7 @@ longPress($('#sList'), '.s-row', row => {
   navigator.vibrate && navigator.vibrate(12);
   runSheet(a.name, [{ label: a.hidden ? 'Afficher dans les suggestions' : 'Masquer des suggestions', icon: I.selectI, run: () => toggleHidden(a) }]);
 });
-$('#sList').addEventListener('click', e => { const r = e.target.closest('[data-id]'); if (r) { $('#sInput').blur(); openProfile(db.albums[r.dataset.id]); } });
+$('#sList').addEventListener('click', e => { const k = e.target.closest('[data-kp]'); if (k) { e.stopPropagation(); pickKind(db.albums[k.dataset.kp]); return; } const r = e.target.closest('[data-id]'); if (r) { $('#sInput').blur(); openProfile(db.albums[r.dataset.id]); } });
 
 /* Profil d'album façon TikTok */
 function openProfile(a) {

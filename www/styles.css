@@ -624,3 +624,23 @@ video.vfade.ready { opacity: 1; }
 .fi.scrub .fprog s { transform: scale(1); }
 .finfo { bottom: 52px; }
 .fside { bottom: 100px; }
+
+/* Menu déroulant du titre (Pour toi / Influ / IRL) */
+.ft-title { display: inline-flex; align-items: center; gap: 2px; font-size: 17px; font-weight: 850; color: #fff !important; padding: 6px 8px !important; text-shadow: 0 1px 4px rgba(0,0,0,.5); }
+.ft-title::after { display: none; }
+.ft-title svg { width: 20px; height: 20px; fill: none; stroke: #fff; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 1px 3px rgba(0,0,0,.5)); }
+.ft-bd { position: absolute; inset: 0; z-index: 6; }
+.ft-menu { position: absolute; z-index: 7; top: calc(var(--sat) + 50px); left: 50%; width: 210px; margin-left: -105px; border-radius: 18px; overflow: hidden; transform: translateY(-8px) scale(.92); transform-origin: top center; opacity: 0; transition: transform .3s var(--spring), opacity .18s; background: linear-gradient(160deg, rgba(60,60,64,.9), rgba(36,36,40,.92)); }
+.ft-menu.show { transform: none; opacity: 1; }
+.ft-menu button { width: 100%; height: 48px; display: flex; align-items: center; justify-content: space-between; padding: 0 16px; font-size: 16px; font-weight: 700; border-bottom: .5px solid var(--sep); }
+.ft-menu button:last-child { border-bottom: 0; }
+.ft-menu button:active { background: rgba(255,255,255,.12); }
+.ft-menu svg { width: 20px; height: 20px; fill: none; stroke: #fff; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Étiquette Influ / IRL dans les suggestions */
+.s-row { position: relative; }
+.s-txt { flex: 1; }
+.s-kind { flex: none; padding: 5px 10px; border-radius: 10px; font-size: 12.5px; font-weight: 800; background: #2c2c2e; color: #fff; }
+.s-kind.influ { background: rgba(191,90,242,.25); color: #e3b3fa; }
+.s-kind.irl { background: rgba(90,200,250,.22); color: #a8e3fc; }
+.s-kind.unset { background: transparent; color: var(--fg2); box-shadow: inset 0 0 0 1.5px #3a3a3c; }
