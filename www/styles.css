@@ -614,3 +614,13 @@ video.vfade.ready { opacity: 1; }
 #sEye.on svg { stroke: #000; }
 .s-row.is-hidden { opacity: .55; }
 .s-hid { font-style: normal; font-size: 11px; font-weight: 750; color: var(--fg2); padding: 1px 6px; margin-left: 6px; border-radius: 6px; background: #2c2c2e; vertical-align: 2px; }
+
+/* Barre de progression vidéo plus accessible : zone tactile haute, barre plus épaisse, curseur visible */
+.fprog { left: calc(var(--sal) + 12px); right: calc(var(--sar) + 12px); height: 46px; padding-bottom: 12px; }
+.fprog b { height: 3px; border-radius: 2px; }
+.fprog i { border-radius: 2px; }
+.fprog s { width: 18px; height: 18px; margin: -9px 0 0 -9px; opacity: .95; transform: scale(.5); }
+.fi.scrub .fprog b { height: 6px; border-radius: 3px; }
+.fi.scrub .fprog s { transform: scale(1); }
+.finfo { bottom: 52px; }
+.fside { bottom: 100px; }
