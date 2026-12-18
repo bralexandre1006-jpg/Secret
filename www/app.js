@@ -99,6 +99,7 @@ async function loadDb() {
     try { const r = await Vault.readDb(); if (r && r.json) { const p = JSON.parse(r.json); if (p && p.v === 1) d = p; } } catch (e) {}
   }
   if (d) { db = d; db.settings = Object.assign(fresh().settings, db.settings); }
+  purgeTrash();
   save();
 }
 
@@ -118,7 +119,17 @@ const catOf = a => a ? db.cats.find(c => c.id === a.cat) : null;
 
 function isReferenced(id) {
   if (db.cats.some(c => c.cover === id)) return true;
+  if ((db.trash || []).some(t => t.id === id || (t.album && (t.album.cover === id || t.album.items.includes(id))))) return true;
   return Object.values(db.albums).some(a => a.cover === id || a.items.includes(id));
+}
+
+/* Corbeille : les éléments et albums supprimés y restent 30 jours avant suppression définitive */
+const TRASH_DAYS = 30;
+const trashList = () => (db.trash = db.trash || []);
+function purgeTrash() {
+  const limit = Date.now() - TRASH_DAYS * 864e5, gone = [];
+  db.trash = trashList().filter(t => { if (t.at >= limit) return true; gone.push(...(t.album ? [...t.album.items, t.album.cover] : [t.id])); return false; });
+  if (gone.length) gc(gone.filter(Boolean));
 }
 function gc(ids) {
   const paths = [];
@@ -415,11 +426,11 @@ function albumActions(a, fromAlbum) {
   }));
   list.push({ label: 'Exporter en ZIP', icon: I.save, run: () => exportZip(a.name, albumItems(a).map(m => zipEntry(m))) });
   list.push(null, { label: "Supprimer l'album", icon: I.trash, danger: true, run: async () => {
-    const ok = await dialog({ title: `Supprimer « ${a.name} » ?`, msg: `${plural(a.items.length, 'élément sera supprimé', 'éléments seront supprimés')} de Secret.`, ok: 'Supprimer', danger: true });
+    const ok = await dialog({ title: `Supprimer « ${a.name} » ?`, msg: `L'album et ${plural(a.items.length, 'élément', 'éléments')} iront dans la corbeille pendant ${TRASH_DAYS} jours.`, ok: 'Supprimer', danger: true });
     if (!ok) return;
-    const ids = [...a.items, a.cover].filter(Boolean);
     const c = catOf(a); if (c) c.albums = c.albums.filter(x => x !== a.id);
-    delete db.albums[a.id]; gc(ids); save();
+    trashList().unshift({ album: JSON.parse(JSON.stringify(a)), cat: c ? c.id : null, at: Date.now() });
+    delete db.albums[a.id]; save();
     const top = topScreen(); if (top._album === a) dismissLayer(top._close);
     refreshAll(); toast('Album supprimé');
   } });
@@ -763,10 +774,12 @@ async function saveMany(list) {
 
 async function deleteMedia(a, ids) {
   if (!ids.length) return false;
-  const ok = await dialog({ title: ids.length > 1 ? `Supprimer ${ids.length} éléments ?` : 'Supprimer cet élément ?', msg: 'Ils seront définitivement supprimés de Secret.', ok: 'Supprimer', danger: true });
+  const ok = await dialog({ title: ids.length > 1 ? `Supprimer ${ids.length} éléments ?` : 'Supprimer cet élément ?', msg: `Ils iront dans la corbeille pendant ${TRASH_DAYS} jours (Réglages → Corbeille).`, ok: 'Supprimer', danger: true });
   if (!ok) return false;
   a.items = a.items.filter(x => !ids.includes(x));
-  gc(ids); save(); refreshAll();
+  const now = Date.now();
+  ids.forEach(id => { if (db.media[id]) trashList().unshift({ id, from: a.id, at: now }); });
+  save(); refreshAll();
   return true;
 }
 
@@ -1873,6 +1886,56 @@ longPress($('#sList'), '.s-row', row => {
 });
 $('#sList').addEventListener('click', e => { const k = e.target.closest('[data-kp]'); if (k) { e.stopPropagation(); pickKind(db.albums[k.dataset.kp]); return; } const r = e.target.closest('[data-id]'); if (r) { $('#sInput').blur(); openProfile(db.albums[r.dataset.id]); } });
 
+/* Écran Corbeille */
+function restoreEntry(t) {
+  if (t.album) {
+    const a = t.album; db.albums[a.id] = a;
+    const c = db.cats.find(x => x.id === t.cat) || db.cats[0]; a.cat = c.id;
+    if (!c.albums.includes(a.id)) c.albums.push(a.id);
+  } else {
+    let a = db.albums[t.from];
+    if (!a) {
+      a = Object.values(db.albums).find(x => x.name === 'Restaurés');
+      if (!a) { const c = db.cats[0]; a = { id: uid(), name: 'Restaurés', cat: c.id, cover: null, items: [], created: Date.now() }; db.albums[a.id] = a; c.albums.push(a.id); }
+    }
+    if (!a.items.includes(t.id)) a.items.push(t.id);
+  }
+}
+function openTrash() {
+  const el = h(`<section class="screen prof"><div class="scroller">
+    <div class="nav"><button class="icon-btn glass back" aria-label="Retour">${I.back}</button><span class="title-sm">Corbeille</span>
+      <div class="right"><button class="icon-btn glass" data-act="menu" aria-label="Options">${I.more}</button></div></div>
+    <h1 class="big-title">Corbeille</h1><p class="sub"></p><div class="tr-albums"></div><div class="p-grid tr-grid"></div></div></section>`);
+  const entries = () => trashList();
+  const daysLeft = t => Math.max(1, Math.ceil((t.at + TRASH_DAYS * 864e5 - Date.now()) / 864e5));
+  el._render = () => {
+    const list = entries(), albums = list.filter(t => t.album), meds = list.filter(t => !t.album && db.media[t.id]);
+    el.querySelector('.sub').textContent = list.length ? `${plural(list.length, 'élément', 'éléments')} · supprimés définitivement après ${TRASH_DAYS} jours` : '';
+    el.querySelector('.tr-albums').innerHTML = albums.map(t => `<button class="s-row" data-ti="${list.indexOf(t)}">${avatarHTML(t.album, '', false)}<span class="s-txt"><b>${esc(t.album.name)}</b><small>Album · ${plural(t.album.items.length, 'élément', 'éléments')} · ${daysLeft(t)} j restants</small></span></button>`).join('');
+    el.querySelector('.tr-grid').innerHTML = meds.map(t => { const m = db.media[t.id]; return `<button class="pc" data-ti="${list.indexOf(t)}">${m.thumb ? `<img src="${fileSrc(m.thumb)}" loading="lazy" alt="">` : ''}${m.type === 'video' ? `<span class="pc-d">${TI.play}${fmtDur(m.duration)}</span>` : ''}<span class="tr-days">${daysLeft(t)} j</span></button>`; }).join('')
+      || (albums.length ? '' : `<div class="empty" style="grid-column:1/-1">${I.trash}<b>Corbeille vide</b>Ce que vous supprimez arrive ici et peut être récupéré pendant ${TRASH_DAYS} jours.</div>`);
+  };
+  el._render();
+  el.addEventListener('click', async e => {
+    if (e.target.closest('[data-act="menu"]')) {
+      if (!entries().length) return;
+      const i = await sheet({ title: 'Corbeille', opts: [{ label: 'Tout récupérer' }, { label: 'Vider la corbeille', danger: true }] });
+      if (i === 0) { entries().slice().reverse().forEach(restoreEntry); db.trash = []; save(); refreshAll(); }
+      else if (i === 1 && await dialog({ title: 'Vider la corbeille ?', msg: 'Tout sera supprimé définitivement.', ok: 'Vider', danger: true })) {
+        const ids = entries().flatMap(t => t.album ? [...t.album.items, t.album.cover] : [t.id]).filter(Boolean);
+        db.trash = []; gc(ids); save(); refreshAll();
+      }
+      return;
+    }
+    const b = e.target.closest('[data-ti]'); if (!b) return;
+    const t = entries()[+b.dataset.ti]; if (!t) return;
+    const i = await sheet({ title: t.album ? t.album.name : '', opts: [{ label: 'Récupérer' }, { label: 'Supprimer définitivement', danger: true }] });
+    if (i === 0) { restoreEntry(t); db.trash = entries().filter(x => x !== t); save(); refreshAll(); }
+    else if (i === 1) { db.trash = entries().filter(x => x !== t); gc(t.album ? [...t.album.items, t.album.cover].filter(Boolean) : [t.id]); save(); refreshAll(); }
+  });
+  pushScreen(el);
+}
+
 /* Profil d'album façon TikTok */
 function openProfile(a) {
   if (!a) return;
@@ -2194,10 +2257,15 @@ $('#settingsBtn').addEventListener('click', async () => {
   if (bioOK) opts.push({ label: 'Déverrouillage par empreinte', toggle: v => { db.settings.bio = v; save(); }, on: db.settings.bio });
   if (db.settings.ui === 'classic') opts.push({ label: 'Aperçu des albums sur les catégories', toggle: v => { db.settings.stack = v; save(); homeKey = ''; renderHome(); }, on: db.settings.stack !== false });
   opts.push({ label: 'Lecture en boucle des vidéos', toggle: v => { db.settings.loop = v; save(); }, on: db.settings.loop });
+  opts.push({ label: `Corbeille (${trashList().length})` });
   opts.push({ label: 'Modifier le code' });
   let ver = '';
   try { ver = (await Vault.appInfo()).version || ''; } catch (e) {}
-  sheet({ title: ver ? `Réglages · v${ver}` : 'Réglages', opts }).then(i => { if (i != null && opts[i].label === 'Modifier le code') changePin(); });
+  sheet({ title: ver ? `Réglages · v${ver}` : 'Réglages', opts }).then(i => {
+    if (i == null) return;
+    if (opts[i].label === 'Modifier le code') changePin();
+    else if (opts[i].label.startsWith('Corbeille')) openTrash();
+  });
 });
 
 /* ================= Démarrage ================= */
